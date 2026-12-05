@@ -13,13 +13,13 @@ import path from "node:path";
 // import { globSync } from "node:fs";
 
 const STRINGS = {
-  author: "Revolt Platforms LTD, zz fork",
-  name: "Stoat ZZ",
+  author: "Revolt Platforms LTD, Stoyak fork",
+  name: "Stoyak",
   // Squirrel package id: no spaces, must differ from upstream ("Stoat") so
   // both apps can be installed side by side
-  squirrelId: "StoatZZ",
-  execName: "stoat-zz",
-  description: "Stoat desktop client for stoat.zz.dvp.flant.dev",
+  squirrelId: "Stoyak",
+  execName: "stoyak",
+  description: "Stoyak: Stoat desktop client for stoat.zz.dvp.flant.dev",
 };
 
 const ASSET_DIR = "assets/desktop";
@@ -43,7 +43,7 @@ const makers: ForgeConfig["makers"] = [
   new MakerZIP({}),
   new MakerFlatpak({
     options: {
-      id: "dev.flant.zz.StoatDesktop",
+      id: "dev.flant.zz.Stoyak",
       description: STRINGS.description,
       productName: STRINGS.name,
       productDescription: STRINGS.description,

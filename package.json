@@ -1,6 +1,6 @@
 {
-  "name": "stoat-zz-desktop",
-  "productName": "stoat-zz",
+  "name": "stoyak",
+  "productName": "Stoyak",
   "version": "0.1.0",
   "main": ".vite/build/main.js",
   "repository": "loktev-d/for-desktop",

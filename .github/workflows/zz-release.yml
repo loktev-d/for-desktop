@@ -1,0 +1,76 @@
+name: ZZ Release
+
+# Build the zz desktop client and attach it to a GitHub release.
+# Push a tag like v0.1.1 (matching package.json "version") to run it.
+# Publishing to the update channel (MinIO bucket "desktop" behind
+# https://stoat.zz.dvp.flant.dev/desktop) is done afterwards with
+# k8s/publish-desktop.sh, so CI never needs cluster credentials.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Checkout assets
+        run: git -c submodule."assets".update=checkout submodule update --init assets
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check version matches tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "package.json $v != tag ${GITHUB_REF_NAME}"; exit 1; }
+
+      - name: Make (Windows, Squirrel installer)
+        if: runner.os == 'Windows'
+        run: pnpm run make --targets @electron-forge/maker-squirrel --arch x64
+
+      - name: Make (Linux, zip)
+        if: runner.os == 'Linux'
+        run: pnpm run make --targets @electron-forge/maker-zip --arch x64
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-${{ runner.os }}
+          path: |
+            out/make/squirrel.windows/x64/*
+            out/make/zip/linux/x64/*
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/make/squirrel.windows/x64/*
+            out/make/zip/linux/x64/*
