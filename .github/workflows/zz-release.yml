@@ -55,9 +55,11 @@ jobs:
         if: runner.os == 'Windows'
         run: pnpm run make --targets @electron-forge/maker-squirrel --arch x64
 
-      - name: Make (Linux, zip)
+      - name: Package (Linux, for AppImage)
         if: runner.os == 'Linux'
-        run: pnpm run make --targets @electron-forge/maker-zip --arch x64
+        run: |
+          pnpm run package --arch x64
+          tar -C out/Stoyak-linux-x64 -czf Stoyak-linux-x64.tar.gz .
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -65,7 +67,7 @@ jobs:
           name: out-${{ runner.os }}
           path: |
             out/make/squirrel.windows/x64/*
-            out/make/zip/linux/x64/*
+            Stoyak-linux-x64.tar.gz
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -73,4 +75,72 @@ jobs:
         with:
           files: |
             out/make/squirrel.windows/x64/*
-            out/make/zip/linux/x64/*
+
+  appimage:
+    name: AppImage
+    needs: [build]
+    runs-on: ubuntu-latest
+    container: ghcr.io/pkgforge-dev/archlinux:v2026.05.15
+    steps:
+      - name: Preparing Container
+        uses: pkgforge-dev/anylinux-setup-action@0964f2258d6c93d1391359978dde081fd8b3c6af # v2
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Checkout assets
+        run: |
+          git config --global --add safe.directory $(pwd)
+          git -c submodule."assets".update=checkout submodule update --init assets
+
+      - name: Install Dependencies
+        run: |
+          /bin/sh ./.github/build/appimage/get-dependencies.sh
+          pacman -S --noconfirm --needed python
+
+      - name: Download Linux package
+        uses: actions/download-artifact@v4
+        with:
+          name: out-Linux
+          path: /tmp/stoat
+
+      - name: Extract
+        run: |
+          mkdir -p ./AppDir/bin
+          tar -xzf /tmp/stoat/Stoyak-linux-x64.tar.gz -C ./AppDir/bin
+          echo "${GITHUB_REF_NAME#v}" > ~/version
+
+      - name: Make & Test AppImage
+        run: /bin/sh ./.github/build/appimage/make-appimage.sh
+
+      # stable file names, so the zsync update URL never changes
+      - name: Normalise names
+        shell: bash
+        run: |
+          cd dist
+          ls -la
+          img=$(ls *.AppImage | head -1)
+          [ "$img" = Stoyak-x86_64.AppImage ] || mv "$img" Stoyak-x86_64.AppImage
+          z=$(ls *.zsync | head -1)
+          [ "$z" = Stoyak-x86_64.AppImage.zsync ] || mv "$z" Stoyak-x86_64.AppImage.zsync
+          python3 - <<'PY'
+          p = "Stoyak-x86_64.AppImage.zsync"
+          data = open(p, "rb").read()
+          head, sep, body = data.partition(b"\n\n")
+          lines = [l for l in head.split(b"\n") if not l.startswith((b"Filename:", b"URL:"))]
+          lines += [b"Filename: Stoyak-x86_64.AppImage", b"URL: Stoyak-x86_64.AppImage"]
+          open(p, "wb").write(b"\n".join(lines) + sep + body)
+          PY
+          head -c 400 Stoyak-x86_64.AppImage.zsync | head -12
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AppImage-x64
+          path: dist/Stoyak-x86_64.AppImage*
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Stoyak-x86_64.AppImage*

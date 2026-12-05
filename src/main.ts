@@ -67,7 +67,7 @@ const onNotifyUser = (_info: IUpdateInfo) => {
 
 if (acquiredLock) {
   if (process.platform === "linux") {
-    app.setDesktopName("chat.stoat.StoatDesktop");
+    app.setDesktopName("dev.flant.zz.Stoyak.desktop");
   } else {
     // start auto update logic, from our own release channel instead of
     // the upstream GitHub releases (which would replace this build)

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Stoyak
+Comment=Stoat desktop client for stoat.zz.dvp.flant.dev
+Exec=stoyak %U
+Terminal=false
+Type=Application
+Icon=dev.flant.zz.Stoyak
+Categories=Network;InstantMessaging;Chat;
+StartupWMClass=Stoyak
+MimeType=x-scheme-handler/stoat;
