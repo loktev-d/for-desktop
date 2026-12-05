@@ -1,9 +1,9 @@
 {
-  "name": "stoat-desktop",
-  "productName": "stoat-desktop",
-  "version": "1.6.0",
+  "name": "stoat-zz-desktop",
+  "productName": "stoat-zz",
+  "version": "0.1.0",
   "main": ".vite/build/main.js",
-  "repository": "stoatchat/desktop",
+  "repository": "loktev-d/for-desktop",
   "scripts": {
     "start": "electron-forge start -- --no-sandbox",
     "package": "electron-forge package",
@@ -39,7 +39,7 @@
     "@types/discord-rpc": "^4.0.9",
     "@types/electron-squirrel-startup": "^1.0.2",
     "@types/node-pipewire": "^1.1.0",
-    "electron": "44.6.0",
+    "electron": "44.12.1",
     "electron-windows-store": "^2.1.0",
     "eslint": "^9.26.0",
     "eslint-config-prettier": "^10.1.8",

@@ -3,7 +3,7 @@ import { type JSONSchema } from "json-schema-typed";
 import { ipcMain } from "electron";
 import Store from "electron-store";
 
-import { destroyDiscordRpc, initDiscordRpc } from "./discordRpc";
+import { destroyDiscordRpc } from "./discordRpc";
 import { mainWindow } from "./window";
 
 const schema = {
@@ -59,7 +59,7 @@ const store = new Store<DesktopConfig>({
     startMinimisedToTray: false,
     spellchecker: true,
     hardwareAcceleration: true,
-    discordRpc: true,
+    discordRpc: false,
     windowState: {
       x: 0,
       y: 0,
@@ -182,9 +182,8 @@ class Config {
   }
 
   set discordRpc(value: boolean) {
-    if (value) {
-      initDiscordRpc();
-    } else {
+    // Discord Rich Presence is disabled in this build: only ever tear it down
+    if (!value) {
       destroyDiscordRpc();
     }
 

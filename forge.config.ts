@@ -13,10 +13,13 @@ import path from "node:path";
 // import { globSync } from "node:fs";
 
 const STRINGS = {
-  author: "Revolt Platforms LTD",
-  name: "Stoat",
-  execName: "stoat-desktop",
-  description: "Open source user-first chat platform.",
+  author: "Revolt Platforms LTD, zz fork",
+  name: "Stoat ZZ",
+  // Squirrel package id: no spaces, must differ from upstream ("Stoat") so
+  // both apps can be installed side by side
+  squirrelId: "StoatZZ",
+  execName: "stoat-zz",
+  description: "Stoat desktop client for stoat.zz.dvp.flant.dev",
 };
 
 const ASSET_DIR = "assets/desktop";
@@ -26,7 +29,7 @@ const ASSET_DIR = "assets/desktop";
  */
 const makers: ForgeConfig["makers"] = [
   new MakerSquirrel({
-    name: STRINGS.name,
+    name: STRINGS.squirrelId,
     authors: STRINGS.author,
     // todo: hoist this
     iconUrl: `https://stoat.chat/app/assets/icon-DUSNE-Pb.ico`,
@@ -40,7 +43,7 @@ const makers: ForgeConfig["makers"] = [
   new MakerZIP({}),
   new MakerFlatpak({
     options: {
-      id: "chat.stoat.StoatDesktop",
+      id: "dev.flant.zz.StoatDesktop",
       description: STRINGS.description,
       productName: STRINGS.name,
       productDescription: STRINGS.description,
@@ -179,7 +182,7 @@ const config: ForgeConfig = {
   publishers: [
     new PublisherGithub({
       repository: {
-        owner: "stoatchat",
+        owner: "loktev-d",
         name: "for-desktop",
       },
     }),

@@ -24,7 +24,7 @@ export let mainWindow: BrowserWindow;
 export const BUILD_URL = new URL(
   app.commandLine.hasSwitch("force-server")
     ? app.commandLine.getSwitchValue("force-server")
-    : /*MAIN_WINDOW_VITE_DEV_SERVER_URL ??*/ "https://stoat.chat/app",
+    : /*MAIN_WINDOW_VITE_DEV_SERVER_URL ??*/ "https://stoat.zz.dvp.flant.dev",
 );
 
 // internal window state
@@ -89,10 +89,13 @@ export function createMainWindow() {
     mainWindow.maximize();
   }
 
-  // load the entrypoint
-  mainWindow
-    .loadURL(BUILD_URL.toString())
-    .then(() => mainWindow.webContents.reload());
+  // load the entrypoint once. Upstream loaded and then reloaded on every start
+  // to get past a stale service worker cache; drop that cache instead so the
+  // page (and the voice stack inside it) only starts once.
+  session.defaultSession
+    .clearStorageData({ storages: ["serviceworkers", "cachestorage"] })
+    .catch((e) => console.error("Failed to clear service worker cache", e))
+    .finally(() => mainWindow.loadURL(BUILD_URL.toString()));
 
   // minimise window to tray
   mainWindow.on("close", (event) => {

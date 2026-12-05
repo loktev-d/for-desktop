@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { IUpdateInfo, updateElectronApp } from "update-electron-app";
+import {
+  IUpdateInfo,
+  UpdateSourceType,
+  updateElectronApp,
+} from "update-electron-app";
 
 import { BrowserWindow, Notification, app, shell } from "electron";
 import started from "electron-squirrel-startup";
@@ -14,7 +18,6 @@ import {
   openDeepLink,
   registerProtocol,
 } from "./native/deepLink";
-import { initDiscordRpc } from "./native/discordRpc";
 import { initTray } from "./native/tray";
 import { destroyVirtualMic, initVirtualMic } from "./native/virtualMic";
 import { BUILD_URL, createMainWindow, mainWindow } from "./native/window";
@@ -41,6 +44,9 @@ if (started) {
   app.quit();
 }
 
+// where this build's updates are published (Caddy /desktop -> MinIO bucket)
+const UPDATE_BASE_URL = "https://stoat.zz.dvp.flant.dev/desktop";
+
 // disable hw-accel if so requested
 if (!config.hardwareAcceleration) {
   app.disableHardwareAcceleration();
@@ -63,8 +69,15 @@ if (acquiredLock) {
   if (process.platform === "linux") {
     app.setDesktopName("chat.stoat.StoatDesktop");
   } else {
-    // start auto update logic
-    updateElectronApp({ onNotifyUser });
+    // start auto update logic, from our own release channel instead of
+    // the upstream GitHub releases (which would replace this build)
+    updateElectronApp({
+      onNotifyUser,
+      updateSource: {
+        type: UpdateSourceType.StaticStorage,
+        baseUrl: `${UPDATE_BASE_URL}/${process.platform}/${process.arch}`,
+      },
+    });
   }
 
   // facilitate stoat:// links
@@ -96,7 +109,7 @@ if (acquiredLock) {
     }
 
     initTray();
-    initDiscordRpc();
+    // Discord Rich Presence ("using Stoat") is intentionally not started
     initVirtualMic();
     initAutoLaunch();
     initBadges();
@@ -110,7 +123,7 @@ if (acquiredLock) {
 
     // Windows specific fix for notifications
     if (process.platform === "win32") {
-      app.setAppUserModelId("chat.stoat.notifications");
+      app.setAppUserModelId("dev.flant.zz.stoat.notifications");
     }
   });
 
