@@ -2,6 +2,9 @@
 
 Форк [stoatchat/for-desktop](https://github.com/stoatchat/for-desktop) v1.6.0 и [stoatchat/for-web](https://github.com/stoatchat/for-web) v0.17.0 ([loktev-d/for-web](https://github.com/loktev-d/for-web), ветка `zz`).
 
+### 0.1.1
+- Окно выбора экрана для демонстрации открывается сразу (раньше ~4 с): не снимаются миниатюры всех окон, которые всё равно не показываются.
+
 ### Установка
 - **Windows:** `stoyak-setup.exe` (ставится рядом с официальным Stoat, ничего с ним не делит).
 - **Linux:** `Stoyak-x86_64.AppImage` (`chmod +x` и запуск).

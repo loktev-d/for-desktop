@@ -2,7 +2,7 @@
   "name": "stoyak",
   "productName": "Stoyak",
   "description": "Stoyak: Stoat desktop client for stoat.zz.dvp.flant.dev",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "main": ".vite/build/main.js",
   "repository": "loktev-d/for-desktop",
   "scripts": {

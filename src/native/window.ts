@@ -211,7 +211,13 @@ export function createMainWindow() {
         }
       };
       desktopCapturer
-        .getSources({ types: ["screen", "window"], fetchWindowIcons: true })
+        .getSources({
+          types: ["screen", "window"],
+          fetchWindowIcons: true,
+          // the picker only shows app icons; skipping the per-window/screen
+          // thumbnail capture removes a multi-second delay on Windows
+          thumbnailSize: { width: 0, height: 0 },
+        })
         .then((sources) => {
           // Shortcut for linux wayland.
           if (sources.length == 1) {
@@ -230,7 +236,7 @@ export function createMainWindow() {
           ipcMain.once(
             "screenPickerCallback",
             (_, idx: number, audio: boolean) => {
-              if (idx < 0 || idx > sources.length) {
+              if (idx < 0 || idx >= sources.length) {
                 callback({});
               } else {
                 if (audio) {
