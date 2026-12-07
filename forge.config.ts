@@ -32,7 +32,7 @@ const makers: ForgeConfig["makers"] = [
     name: STRINGS.squirrelId,
     authors: STRINGS.author,
     // todo: hoist this
-    iconUrl: `https://stoat.chat/app/assets/icon-DUSNE-Pb.ico`,
+    iconUrl: `https://stoat.zz.dvp.flant.dev/assets/web/icon.ico`,
     // todo: loadingGif
     setupIcon: `${ASSET_DIR}/icon.ico`,
     description: STRINGS.description,

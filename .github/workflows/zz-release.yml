@@ -30,6 +30,10 @@ jobs:
       - name: Checkout assets
         run: git -c submodule."assets".update=checkout submodule update --init assets
 
+      - name: Stoyak icons over the Stoat brand assets
+        shell: bash
+        run: cp -R zz-assets/desktop/. assets/desktop/
+
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
