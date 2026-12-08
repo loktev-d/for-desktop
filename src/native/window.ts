@@ -255,14 +255,15 @@ export function createMainWindow() {
           mainWindow.webContents.send(
             "screenPicker",
             sources.map((source, idx) => {
-              const image = source.appIcon;
-              if (image) {
-                if (image.getAspectRatio() > 1) {
-                  image.resize({ width: 256 });
-                } else {
-                  image.resize({ height: 256 });
-                }
-              }
+              // zz: Windows gives an empty icon for some windows (a busy
+              // game), and resize() returns a new image, it does not resize
+              const icon = source.appIcon;
+              const image =
+                icon && !icon.isEmpty()
+                  ? icon.getAspectRatio() > 1
+                    ? icon.resize({ width: 64 })
+                    : icon.resize({ height: 64 })
+                  : undefined;
               return {
                 idx: idx,
                 name: source.name,
