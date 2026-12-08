@@ -59,20 +59,32 @@ function wanted() {
 }
 
 /**
- * Saved position if it is still on a screen, else the left edge of the
- * primary display, a third of the way down (game HUDs like the top corners)
+ * Saved position, kept on its screen, else the left edge of the primary
+ * display, a third of the way down (game HUDs like the top corners)
  */
 function position() {
   const saved = config.overlayPosition;
   if (saved) {
+    // a card dragged flush to an edge puts the window (and its transparent
+    // padding) a few pixels past it: pull it back instead of forgetting it
     const area = screen.getDisplayNearestPoint(saved).bounds;
+    const near = 200;
     if (
-      saved.x >= area.x &&
-      saved.y >= area.y &&
-      saved.x < area.x + area.width - 40 &&
-      saved.y < area.y + area.height - 40
+      saved.x > area.x - near &&
+      saved.y > area.y - near &&
+      saved.x < area.x + area.width + near &&
+      saved.y < area.y + area.height + near
     ) {
-      return saved;
+      return {
+        x: Math.min(
+          Math.max(saved.x, area.x - MARGIN),
+          area.x + area.width - 60,
+        ),
+        y: Math.min(
+          Math.max(saved.y, area.y - MARGIN),
+          area.y + area.height - 60,
+        ),
+      };
     }
   }
   const bounds = screen.getPrimaryDisplay().bounds;
