@@ -16,7 +16,8 @@ import { OVERLAY_PAGE } from "./page";
  *
  * The page sends who is in the call (window.native.overlay.update), the
  * overlay shows it while a game runs and Stoyak is not in front.
- * Shift+` makes it take the mouse: move it, mute, deafen, leave.
+ * The hotkey (Shift+` by default) makes it take the mouse: move it, mute,
+ * deafen, leave, change its look.
  */
 
 export interface OverlayMember {
@@ -27,24 +28,25 @@ export interface OverlayMember {
   muted?: boolean;
   deafened?: boolean;
   streaming?: boolean;
+  self?: boolean;
 }
 
 export interface OverlayState {
   channel: string;
+  server?: string;
   members: OverlayMember[];
   muted: boolean;
   deafened: boolean;
   labels?: Record<string, string>;
 }
 
-const HOTKEY = "Shift+`";
 const MARGIN = 16;
 
 let state: OverlayState | null = null;
 let win: BrowserWindow | undefined;
 let ready = false;
 let interactive = false;
-let hotkey = false;
+let hotkey: string | undefined;
 let size = { width: 220, height: 40 };
 const demo = app.commandLine.hasSwitch("overlay-demo");
 
@@ -85,7 +87,13 @@ function send() {
   win.webContents.send("overlay:state", {
     ...state,
     interactive,
-    speakingOnly: config.overlaySpeakingOnly,
+    hotkey: hotkeyLabel(config.overlayHotkey),
+    settings: {
+      speakingOnly: config.overlaySpeakingOnly,
+      names: config.overlayNames,
+      avatarSize: config.overlayAvatarSize,
+      opacity: config.overlayOpacity,
+    },
   });
 }
 
@@ -158,16 +166,38 @@ function setInteractive(value: boolean) {
   if (!value) update();
 }
 
+/**
+ * "CommandOrControl+Shift+`" as people read it: "Ctrl + Shift + `"
+ */
+export function hotkeyLabel(accelerator: string) {
+  return accelerator
+    .split(/\+(?!$)/)
+    .map((key) => key.replace(/^(CommandOrControl|CmdOrCtrl|Control)$/, "Ctrl"))
+    .join(" + ");
+}
+
+/**
+ * Hold the hotkey only while the overlay is up: it is global and would
+ * take the keys from every other app
+ */
 function setHotkey(on: boolean) {
-  if (on === hotkey) return;
-  hotkey = on;
-  if (on) {
-    const ok = globalShortcut.register(HOTKEY, () => {
-      if (win?.isVisible()) setInteractive(!interactive);
-    });
-    if (!ok) console.warn(`[overlay] ${HOTKEY} is taken by another app`);
-  } else {
-    globalShortcut.unregister(HOTKEY);
+  const wantedKey = on ? config.overlayHotkey : undefined;
+  if (wantedKey === hotkey) return;
+  if (hotkey) globalShortcut.unregister(hotkey);
+  hotkey = undefined;
+  if (!wantedKey) return;
+  try {
+    if (
+      globalShortcut.register(wantedKey, () => {
+        if (win?.isVisible()) setInteractive(!interactive);
+      })
+    ) {
+      hotkey = wantedKey;
+    } else {
+      console.warn(`[overlay] ${wantedKey} is taken by another app`);
+    }
+  } catch (e) {
+    console.warn(`[overlay] ${wantedKey} is not a valid hotkey:`, e);
   }
 }
 
@@ -210,15 +240,38 @@ export function initOverlay() {
     win.setContentSize(size.width, size.height);
   });
 
-  ipcMain.on("overlay:action", (event, action: string) => {
-    if (!win || event.sender !== win.webContents) return;
-    if (action === "unlock") {
-      setInteractive(false);
-    } else if (["mute", "deafen", "leave"].includes(action)) {
-      mainWindow?.webContents.send("overlay:action", action);
-      if (action === "leave") setInteractive(false);
-    }
-  });
+  ipcMain.on(
+    "overlay:action",
+    (event, action: string, value?: Record<string, unknown>) => {
+      if (!win || event.sender !== win.webContents) return;
+      if (action === "unlock") {
+        setInteractive(false);
+      } else if (["mute", "deafen", "leave"].includes(action)) {
+        mainWindow?.webContents.send("overlay:action", action);
+        if (action === "leave") setInteractive(false);
+      } else if (action === "settings") {
+        // the overlay page of Stoyak's settings
+        setInteractive(false);
+        mainWindow?.show();
+        mainWindow?.focus();
+        mainWindow?.webContents.send("overlay:action", "settings");
+      } else if (action === "config" && value && typeof value === "object") {
+        // the look, from the settings next to the card
+        if ("overlayPeople" in value) {
+          config.overlaySpeakingOnly = value.overlayPeople === "speaking";
+        }
+        if ("overlayNames" in value) {
+          config.overlayNames = value.overlayNames as never;
+        }
+        if ("overlayAvatarSize" in value) {
+          config.overlayAvatarSize = value.overlayAvatarSize as never;
+        }
+        if ("overlayOpacity" in value) {
+          config.overlayOpacity = Number(value.overlayOpacity);
+        }
+      }
+    },
+  );
 
   // a reloaded page tells again once it is in a call
   mainWindow?.webContents.on("did-navigate", () => {
@@ -230,6 +283,8 @@ export function initOverlay() {
   onGamesChange(update);
   onOverlayConfig(() => {
     send();
+    // a new hotkey: let the old one go
+    if (hotkey && hotkey !== config.overlayHotkey) setHotkey(false);
     update();
   });
 
@@ -240,32 +295,57 @@ export function initOverlay() {
     setInterval(() => {
       tick++;
       state = {
-        channel: "Голосовой",
-        muted: false,
+        channel: "Общий",
+        server: "Наш сервер",
+        muted: tick % 20 > 14,
         deafened: false,
-        labels: {
-          mute: "Выключить микрофон",
-          deafen: "Выключить звук",
-          leave: "Отключиться",
-          hint: "Shift+` или Esc — назад в игру",
-        },
+        labels: DEMO_LABELS,
         members: [
           {
             id: "1",
-            name: "loktev",
+            name: "RedIvan",
             speaking: tick % 4 < 2,
+            streaming: true,
             avatar:
               "https://stoat.zz.dvp.flant.dev/api/users/01KG000000000000000000000/default_avatar",
           },
-          { id: "2", name: "Друг с длинным ником", muted: true },
-          { id: "3", name: "kot", speaking: tick % 3 === 0, streaming: true },
-          { id: "4", name: "deaf", deafened: true },
+          { id: "2", name: "Feodoriter", muted: true },
+          { id: "3", name: "kotik", speaking: tick % 3 === 0 },
+          { id: "4", name: "dloktev", self: true, deafened: tick % 20 > 17 },
         ],
       };
       update();
     }, 700);
   }
 }
+
+// dev only: what the page sends, in Russian
+const DEMO_LABELS: Record<string, string> = {
+  mute: "Выключить микрофон",
+  unmute: "Включить микрофон",
+  deafen: "Выключить звук",
+  undeafen: "Включить звук",
+  leave: "Отключиться",
+  settings: "Настройки оверлея",
+  you: "ты",
+  or: "или",
+  back: "— назад в игру",
+  mutedSelf: "Твой микрофон выключен",
+  deafenedSelf: "Твой звук выключен",
+  look: "Вид оверлея",
+  people: "Участники",
+  peopleAll: "Все",
+  peopleSpeaking: "Только говорящие",
+  names: "Ники",
+  namesAlways: "Всегда",
+  namesSpeaking: "У говорящих",
+  namesNever: "Никогда",
+  avatars: "Аватарки",
+  sizeLarge: "Крупные",
+  sizeSmall: "Мелкие",
+  opacity: "Прозрачность",
+  allSettings: "Все настройки оверлея",
+};
 
 export function destroyOverlay() {
   setHotkey(false);

@@ -47,6 +47,22 @@ const schema = {
   overlaySpeakingOnly: {
     type: "boolean",
   } as JSONSchema.Boolean,
+  overlayNames: {
+    type: "string",
+    enum: ["always", "speaking", "never"],
+  } as JSONSchema.String,
+  overlayAvatarSize: {
+    type: "string",
+    enum: ["large", "small"],
+  } as JSONSchema.String,
+  overlayOpacity: {
+    type: "number",
+    minimum: 20,
+    maximum: 100,
+  } as JSONSchema.Number,
+  overlayHotkey: {
+    type: "string",
+  } as JSONSchema.String,
   overlayPosition: {
     type: ["object", "null"],
     properties: {
@@ -92,6 +108,10 @@ const store = new Store<DesktopConfig>({
     overlay: true,
     overlayWithoutGame: false,
     overlaySpeakingOnly: false,
+    overlayNames: "always",
+    overlayAvatarSize: "large",
+    overlayOpacity: 55,
+    overlayHotkey: "Shift+`",
     overlayPosition: null,
     windowState: {
       x: 0,
@@ -134,6 +154,10 @@ class Config {
       overlay: this.overlay,
       overlayWithoutGame: this.overlayWithoutGame,
       overlaySpeakingOnly: this.overlaySpeakingOnly,
+      overlayNames: this.overlayNames,
+      overlayAvatarSize: this.overlayAvatarSize,
+      overlayOpacity: this.overlayOpacity,
+      overlayHotkey: this.overlayHotkey,
       overlayPosition: this.overlayPosition,
       windowState: this.windowState,
     };
@@ -339,6 +363,81 @@ class Config {
 
     this.sync();
     activityListener?.();
+    overlayListener?.();
+  }
+
+  get overlayNames() {
+    return (
+      store as never as { get(k: string): DesktopConfig["overlayNames"] }
+    ).get("overlayNames");
+  }
+
+  set overlayNames(value: DesktopConfig["overlayNames"]) {
+    const clean = (["always", "speaking", "never"] as const).find(
+      (v) => v === value,
+    );
+    if (clean === undefined) return;
+    (
+      store as never as {
+        set(k: string, value: DesktopConfig["overlayNames"]): void;
+      }
+    ).set("overlayNames", clean);
+
+    this.sync();
+    overlayListener?.();
+  }
+
+  get overlayAvatarSize() {
+    return (
+      store as never as { get(k: string): DesktopConfig["overlayAvatarSize"] }
+    ).get("overlayAvatarSize");
+  }
+
+  set overlayAvatarSize(value: DesktopConfig["overlayAvatarSize"]) {
+    const clean = (["large", "small"] as const).find((v) => v === value);
+    if (clean === undefined) return;
+    (
+      store as never as {
+        set(k: string, value: DesktopConfig["overlayAvatarSize"]): void;
+      }
+    ).set("overlayAvatarSize", clean);
+
+    this.sync();
+    overlayListener?.();
+  }
+
+  get overlayOpacity() {
+    return (store as never as { get(k: string): number }).get("overlayOpacity");
+  }
+
+  set overlayOpacity(value: number) {
+    const clean = Number.isFinite(value)
+      ? Math.round(Math.min(100, Math.max(20, value)))
+      : undefined;
+    if (clean === undefined) return;
+    (store as never as { set(k: string, value: number): void }).set(
+      "overlayOpacity",
+      clean,
+    );
+
+    this.sync();
+    overlayListener?.();
+  }
+
+  get overlayHotkey() {
+    return (store as never as { get(k: string): string }).get("overlayHotkey");
+  }
+
+  set overlayHotkey(value: string) {
+    const clean =
+      typeof value === "string" && value.length <= 64 ? value : undefined;
+    if (clean === undefined) return;
+    (store as never as { set(k: string, value: string): void }).set(
+      "overlayHotkey",
+      clean,
+    );
+
+    this.sync();
     overlayListener?.();
   }
 

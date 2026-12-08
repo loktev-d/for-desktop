@@ -7,7 +7,8 @@ contextBridge.exposeInMainWorld("overlay", {
     ipcRenderer.on("overlay:state", (_, state) => callback(state));
     ipcRenderer.send("overlay:ready");
   },
-  action: (action: string) => ipcRenderer.send("overlay:action", action),
+  action: (action: string, value?: unknown) =>
+    ipcRenderer.send("overlay:action", action, value),
   size: (width: number, height: number) =>
     ipcRenderer.send("overlay:size", width, height),
 });
