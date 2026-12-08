@@ -12,6 +12,14 @@ declare type DesktopConfig = {
   activityDetails: boolean;
   /** zz: game names never shown */
   activityHidden: string[];
+  /** zz: in-game overlay while in a call */
+  overlay: boolean;
+  /** zz: the overlay in any call, not only while a game runs */
+  overlayWithoutGame: boolean;
+  /** zz: the overlay lists only who is talking */
+  overlaySpeakingOnly: boolean;
+  /** zz: where the overlay was moved to (screen coordinates) */
+  overlayPosition: { x: number; y: number } | null;
   windowState: {
     x: number;
     y: number;

@@ -19,6 +19,7 @@ import {
   openDeepLink,
   registerProtocol,
 } from "./native/deepLink";
+import { destroyOverlay, initOverlay } from "./native/overlay";
 import { initTray } from "./native/tray";
 import { destroyVirtualMic, initVirtualMic } from "./native/virtualMic";
 import { BUILD_URL, createMainWindow, mainWindow } from "./native/window";
@@ -115,6 +116,7 @@ if (acquiredLock) {
     initAutoLaunch();
     initBadges();
     initActivity();
+    initOverlay();
 
     // follow the link the app was started with; after the tray exists, as
     // showing the window updates the tray menu
@@ -191,6 +193,7 @@ if (acquiredLock) {
     if (readyToQuit) return;
     e.preventDefault();
     destroyActivity();
+    destroyOverlay();
     destroyVirtualMic().finally(() => {
       readyToQuit = true;
       app.quit();

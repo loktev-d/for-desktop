@@ -60,6 +60,15 @@ contextBridge.exposeInMainWorld("native", {
     },
   },
 
+  // zz: in-game overlay (see src/native/overlay)
+  overlay: {
+    update: (state: unknown) => ipcRenderer.send("overlay:update", state),
+    onAction: (callback: (action: string) => void) => {
+      ipcRenderer.removeAllListeners("overlay:action");
+      ipcRenderer.on("overlay:action", (_, action) => callback(action));
+    },
+  },
+
   onNavigate: (callback: (path: string) => void) => {
     onNavigate = callback;
     void takeNavigation();

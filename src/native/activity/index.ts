@@ -36,7 +36,22 @@ let sent = "null";
 const detection = createGameDetection((found) => {
   games = found;
   update();
+  gamesListener?.();
 });
+
+// zz: the overlay shows up while a game runs
+let gamesListener: (() => void) | undefined;
+export function onGamesChange(listener: () => void) {
+  gamesListener = listener;
+}
+
+/**
+ * A game in the process list or talking Rich Presence to us, hidden from
+ * the activity or not
+ */
+export function isGameRunning() {
+  return games.length > 0 || rpcActivities.size > 0;
+}
 let rpcServer: ReturnType<typeof createRpcServer> | undefined;
 
 // application name / icon and Rich Presence asset ids, from our proxy
@@ -178,19 +193,30 @@ function apply() {
           rpcActivities.delete(socketId);
         }
         update();
+        gamesListener?.();
       },
       onClose(socketId) {
-        if (rpcActivities.delete(socketId)) update();
+        if (rpcActivities.delete(socketId)) {
+          update();
+          gamesListener?.();
+        }
       },
     });
-    void detection.start();
   } else {
     rpcServer?.close();
     rpcServer = undefined;
     rpcActivities.clear();
+  }
+
+  // the overlay needs the process list too
+  if (config.activity || config.overlay) {
+    void detection.start();
+  } else {
     detection.stop();
+    games = [];
   }
   update();
+  gamesListener?.();
 }
 
 export function initActivity() {

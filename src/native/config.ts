@@ -38,6 +38,22 @@ const schema = {
     type: "array",
     items: { type: "string" },
   } as JSONSchema.Array,
+  overlay: {
+    type: "boolean",
+  } as JSONSchema.Boolean,
+  overlayWithoutGame: {
+    type: "boolean",
+  } as JSONSchema.Boolean,
+  overlaySpeakingOnly: {
+    type: "boolean",
+  } as JSONSchema.Boolean,
+  overlayPosition: {
+    type: ["object", "null"],
+    properties: {
+      x: { type: "number" } as JSONSchema.Number,
+      y: { type: "number" } as JSONSchema.Number,
+    },
+  } as unknown as JSONSchema.Object, // object or null
   windowState: {
     type: "object",
     properties: {
@@ -73,6 +89,10 @@ const store = new Store<DesktopConfig>({
     activity: true,
     activityDetails: true,
     activityHidden: [],
+    overlay: true,
+    overlayWithoutGame: false,
+    overlaySpeakingOnly: false,
+    overlayPosition: null,
     windowState: {
       x: 0,
       y: 0,
@@ -87,6 +107,12 @@ const store = new Store<DesktopConfig>({
 let activityListener: (() => void) | undefined;
 export function onActivityConfig(listener: () => void) {
   activityListener = listener;
+}
+
+// zz: and so does the overlay
+let overlayListener: (() => void) | undefined;
+export function onOverlayConfig(listener: () => void) {
+  overlayListener = listener;
 }
 
 /**
@@ -105,6 +131,10 @@ class Config {
       activity: this.activity,
       activityDetails: this.activityDetails,
       activityHidden: this.activityHidden,
+      overlay: this.overlay,
+      overlayWithoutGame: this.overlayWithoutGame,
+      overlaySpeakingOnly: this.overlaySpeakingOnly,
+      overlayPosition: this.overlayPosition,
       windowState: this.windowState,
     };
   }
@@ -261,6 +291,77 @@ class Config {
 
     this.sync();
     activityListener?.();
+  }
+
+  get overlay() {
+    return (store as never as { get(k: string): boolean }).get("overlay");
+  }
+
+  set overlay(value: boolean) {
+    (store as never as { set(k: string, value: boolean): void }).set(
+      "overlay",
+      value,
+    );
+
+    this.sync();
+    activityListener?.();
+    overlayListener?.();
+  }
+
+  get overlayWithoutGame() {
+    return (store as never as { get(k: string): boolean }).get(
+      "overlayWithoutGame",
+    );
+  }
+
+  set overlayWithoutGame(value: boolean) {
+    (store as never as { set(k: string, value: boolean): void }).set(
+      "overlayWithoutGame",
+      value,
+    );
+
+    this.sync();
+    activityListener?.();
+    overlayListener?.();
+  }
+
+  get overlaySpeakingOnly() {
+    return (store as never as { get(k: string): boolean }).get(
+      "overlaySpeakingOnly",
+    );
+  }
+
+  set overlaySpeakingOnly(value: boolean) {
+    (store as never as { set(k: string, value: boolean): void }).set(
+      "overlaySpeakingOnly",
+      value,
+    );
+
+    this.sync();
+    activityListener?.();
+    overlayListener?.();
+  }
+
+  get overlayPosition() {
+    return (
+      store as never as { get(k: string): DesktopConfig["overlayPosition"] }
+    ).get("overlayPosition");
+  }
+
+  set overlayPosition(value: DesktopConfig["overlayPosition"]) {
+    (
+      store as never as {
+        set(k: string, value: DesktopConfig["overlayPosition"]): void;
+      }
+    ).set(
+      "overlayPosition",
+      value && Number.isFinite(value.x) && Number.isFinite(value.y)
+        ? { x: Math.round(value.x), y: Math.round(value.y) }
+        : null,
+    );
+
+    this.sync();
+    overlayListener?.();
   }
 
   get windowState() {
