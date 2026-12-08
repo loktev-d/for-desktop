@@ -28,6 +28,16 @@ const schema = {
   discordRpc: {
     type: "boolean",
   } as JSONSchema.Boolean,
+  activity: {
+    type: "boolean",
+  } as JSONSchema.Boolean,
+  activityDetails: {
+    type: "boolean",
+  } as JSONSchema.Boolean,
+  activityHidden: {
+    type: "array",
+    items: { type: "string" },
+  } as JSONSchema.Array,
   windowState: {
     type: "object",
     properties: {
@@ -60,6 +70,9 @@ const store = new Store<DesktopConfig>({
     spellchecker: true,
     hardwareAcceleration: true,
     discordRpc: false,
+    activity: true,
+    activityDetails: true,
+    activityHidden: [],
     windowState: {
       x: 0,
       y: 0,
@@ -69,6 +82,12 @@ const store = new Store<DesktopConfig>({
     },
   },
 });
+
+// zz: the activity module follows its settings (no import cycle this way)
+let activityListener: (() => void) | undefined;
+export function onActivityConfig(listener: () => void) {
+  activityListener = listener;
+}
 
 /**
  * Shim for `electron-store` because typings are broken
@@ -83,6 +102,9 @@ class Config {
       spellchecker: this.spellchecker,
       hardwareAcceleration: this.hardwareAcceleration,
       discordRpc: this.discordRpc,
+      activity: this.activity,
+      activityDetails: this.activityDetails,
+      activityHidden: this.activityHidden,
       windowState: this.windowState,
     };
   }
@@ -193,6 +215,52 @@ class Config {
     );
 
     this.sync();
+  }
+
+  get activity() {
+    return (store as never as { get(k: string): boolean }).get("activity");
+  }
+
+  set activity(value: boolean) {
+    (store as never as { set(k: string, value: boolean): void }).set(
+      "activity",
+      value,
+    );
+
+    this.sync();
+    activityListener?.();
+  }
+
+  get activityDetails() {
+    return (store as never as { get(k: string): boolean }).get(
+      "activityDetails",
+    );
+  }
+
+  set activityDetails(value: boolean) {
+    (store as never as { set(k: string, value: boolean): void }).set(
+      "activityDetails",
+      value,
+    );
+
+    this.sync();
+    activityListener?.();
+  }
+
+  get activityHidden() {
+    return (store as never as { get(k: string): string[] }).get(
+      "activityHidden",
+    );
+  }
+
+  set activityHidden(value: string[]) {
+    (store as never as { set(k: string, value: string[]): void }).set(
+      "activityHidden",
+      value.filter((name) => typeof name === "string").slice(0, 200),
+    );
+
+    this.sync();
+    activityListener?.();
   }
 
   get windowState() {

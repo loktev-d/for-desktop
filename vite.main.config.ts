@@ -27,9 +27,35 @@ const copyBadges = (): Plugin => ({
   },
 });
 
+// zz: the game detection addons (Node-API, one per platform) next to the
+// main bundle; plugin-auto-unpack-natives keeps *.node out of the asar
+const copyGameDetection = (): Plugin => ({
+  name: "stoyak:copy-game-detection",
+  apply: "build",
+  closeBundle() {
+    const root = this.environment.config.root;
+    const src = path.join(
+      root,
+      "node_modules",
+      "@vencord",
+      "game-detection",
+      "prebuilds",
+    );
+    const dest = path.join(root, ".vite", "build", "game-detection");
+    mkdirSync(dest, { recursive: true });
+    for (const target of readdirSync(src)) {
+      cpSync(
+        path.join(src, target, "rpc_native.node"),
+        path.join(dest, `${target}.node`),
+        { dereference: true },
+      );
+    }
+  },
+});
+
 // https://vitejs.dev/config
 export default defineConfig({
-  plugins: [copyBadges()],
+  plugins: [copyBadges(), copyGameDetection()],
   build: {
     rollupOptions: {
       external: ["node-pipewire"],

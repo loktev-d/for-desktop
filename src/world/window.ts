@@ -51,6 +51,15 @@ contextBridge.exposeInMainWorld("native", {
   isWayland: () => ipcRenderer.invoke("getIsWayland"),
   destroyVirtualMic: () => ipcRenderer.invoke("destroyVirtualMic"),
 
+  // zz: what the user is playing (see src/native/activity)
+  activity: {
+    get: () => ipcRenderer.invoke("activity:get"),
+    onChange: (callback: (activity: unknown) => void) => {
+      ipcRenderer.removeAllListeners("activity");
+      ipcRenderer.on("activity", (_, activity) => callback(activity));
+    },
+  },
+
   onNavigate: (callback: (path: string) => void) => {
     onNavigate = callback;
     void takeNavigation();

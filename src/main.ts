@@ -9,6 +9,7 @@ import {
 import { BrowserWindow, Notification, app, shell } from "electron";
 import started from "electron-squirrel-startup";
 
+import { destroyActivity, initActivity } from "./native/activity";
 import { initAutoLaunch } from "./native/autoLaunch";
 import { initBadges } from "./native/badges";
 import { config } from "./native/config";
@@ -113,6 +114,7 @@ if (acquiredLock) {
     initVirtualMic();
     initAutoLaunch();
     initBadges();
+    initActivity();
 
     // follow the link the app was started with; after the tray exists, as
     // showing the window updates the tray menu
@@ -188,6 +190,7 @@ if (acquiredLock) {
   app.on("will-quit", (e) => {
     if (readyToQuit) return;
     e.preventDefault();
+    destroyActivity();
     destroyVirtualMic().finally(() => {
       readyToQuit = true;
       app.quit();

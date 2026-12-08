@@ -11,6 +11,9 @@ importers:
 
   .:
     dependencies:
+      '@vencord/game-detection':
+        specifier: 0.1.0-alpha.1
+        version: 0.1.0-alpha.1
       auto-launch:
         specifier: ^5.0.6
         version: 5.0.6
@@ -946,6 +949,9 @@ packages:
   '@typescript-eslint/visitor-keys@8.73.0':
     resolution: {integrity: sha512-k4lsFVpRZICbltkIEEH4hZRkwXkqDF1GHBpClKQOHQY+RkoZAAuyc1ci3I6p+CB6v3U4jaHIUshc4RzzQXZWLg==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+
+  '@vencord/game-detection@0.1.0-alpha.1':
+    resolution: {integrity: sha512-5SqfcX2KEY4deEcKUncaW7t8KgmRF2QrePJM9H5tBiXZYB6k+VWjh/8ypfALBjMfXGRBX34ZXhmcJI/cv3SIcQ==}
 
   '@vscode/sudo-prompt@9.3.1':
     resolution: {integrity: sha512-9ORTwwS74VaTn38tNbQhsA5U44zkJfcb0BdTSyyG6frP4e8KMtHuTXYmwefe5dpL8XB1aGSIVTaLjD3BbWb5iA==}
@@ -4611,6 +4617,8 @@ snapshots:
     dependencies:
       '@typescript-eslint/types': 8.73.0
       eslint-visitor-keys: 5.0.1
+
+  '@vencord/game-detection@0.1.0-alpha.1': {}
 
   '@vscode/sudo-prompt@9.3.1': {}
 
