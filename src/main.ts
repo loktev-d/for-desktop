@@ -1,3 +1,6 @@
+// zz: first, it may move the data folder (Stoyak Test)
+import { TEST_BUILD } from "./flavor";
+
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -47,7 +50,10 @@ if (started) {
 }
 
 // where this build's updates are published (Caddy /desktop -> MinIO bucket)
-const UPDATE_BASE_URL = "https://stoat.zz.dvp.flant.dev/desktop";
+// (Stoyak Test has its own channel under test/)
+const UPDATE_BASE_URL = TEST_BUILD
+  ? "https://stoat.zz.dvp.flant.dev/desktop/test"
+  : "https://stoat.zz.dvp.flant.dev/desktop";
 
 // disable hw-accel if so requested
 if (!config.hardwareAcceleration) {
@@ -82,8 +88,8 @@ if (acquiredLock) {
     });
   }
 
-  // facilitate stoat:// links
-  registerProtocol();
+  // facilitate stoat:// links (the real Stoyak keeps them)
+  if (!TEST_BUILD) registerProtocol();
 
   // necessary macOS glue
   let pendingDeepLink = findDeepLink(process.argv);
@@ -127,7 +133,9 @@ if (acquiredLock) {
 
     // Windows specific fix for notifications
     if (process.platform === "win32") {
-      app.setAppUserModelId("dev.flant.zz.stoyak");
+      app.setAppUserModelId(
+        TEST_BUILD ? "dev.flant.zz.stoyak.test" : "dev.flant.zz.stoyak",
+      );
     }
   });
 

@@ -12,14 +12,20 @@ import path from "node:path";
 
 // import { globSync } from "node:fs";
 
+// zz: STOYAK_FLAVOR=test builds "Stoyak Test", which installs next to
+// Stoyak (own Squirrel id, exe, shortcut; see also src/flavor.ts)
+const TEST_BUILD = process.env.STOYAK_FLAVOR === "test";
+
 const STRINGS = {
   author: "Revolt Platforms LTD, Stoyak fork",
-  name: "Stoyak",
+  name: TEST_BUILD ? "Stoyak Test" : "Stoyak",
   // Squirrel package id: no spaces, must differ from upstream ("Stoat") so
   // both apps can be installed side by side
-  squirrelId: "Stoyak",
-  execName: "stoyak",
-  description: "Stoyak: Stoat desktop client for stoat.zz.dvp.flant.dev",
+  squirrelId: TEST_BUILD ? "StoyakTest" : "Stoyak",
+  execName: TEST_BUILD ? "stoyak-test" : "stoyak",
+  description: TEST_BUILD
+    ? "Stoyak Test: test builds of Stoyak"
+    : "Stoyak: Stoat desktop client for stoat.zz.dvp.flant.dev",
 };
 
 const ASSET_DIR = "assets/desktop";
@@ -30,6 +36,7 @@ const ASSET_DIR = "assets/desktop";
 const makers: ForgeConfig["makers"] = [
   new MakerSquirrel({
     name: STRINGS.squirrelId,
+    title: STRINGS.name,
     authors: STRINGS.author,
     // todo: hoist this
     iconUrl: `https://stoat.zz.dvp.flant.dev/assets/web/icon.ico`,
@@ -108,8 +115,12 @@ const config: ForgeConfig = {
       : {}),
     name: STRINGS.name,
     executableName: STRINGS.execName,
-    // open stoat:// links (on mac)
-    protocols: [{ name: STRINGS.name, schemes: ["stoat"] }],
+    // open stoat:// links (on mac; the test build leaves them alone)
+    protocols: TEST_BUILD ? [] : [{ name: STRINGS.name, schemes: ["stoat"] }],
+    win32metadata: {
+      ProductName: STRINGS.name,
+      FileDescription: STRINGS.name,
+    },
     icon:
       process.platform === "darwin"
         ? `${ASSET_DIR}/icon.icon`

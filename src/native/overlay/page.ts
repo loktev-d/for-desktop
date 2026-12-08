@@ -1,4 +1,6 @@
+// eslint-disable-next-line import/no-unresolved -- vite ?inline
 import cyrillic from "@fontsource-variable/onest/files/onest-cyrillic-wght-normal.woff2?inline";
+// eslint-disable-next-line import/no-unresolved -- vite ?inline
 import latin from "@fontsource-variable/onest/files/onest-latin-wght-normal.woff2?inline";
 
 /**

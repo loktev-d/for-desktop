@@ -2,13 +2,16 @@ name: ZZ Release
 
 # Build the zz desktop client and attach it to a GitHub release.
 # Push a tag like v0.1.1 (matching package.json "version") to run it.
+# A tag like test-v0.3.0-test1 builds "Stoyak Test" (Windows only) as a
+# GitHub pre-release: it installs next to Stoyak and updates from its own
+# channel (k8s/publish-desktop.sh test-v0.3.0-test1).
 # Publishing to the update channel (MinIO bucket "desktop" behind
 # https://stoat.zz.dvp.flant.dev/desktop) is done afterwards with
 # k8s/publish-desktop.sh, so CI never needs cluster credentials.
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "test-v*"]
   workflow_dispatch:
 
 permissions:
@@ -48,6 +51,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Stoyak Test flavor
+        if: startsWith(github.ref_name, 'test-v')
+        shell: bash
+        run: |
+          echo "STOYAK_FLAVOR=test" >> "$GITHUB_ENV"
+          npm pkg set version="${GITHUB_REF_NAME#test-v}" productName="Stoyak Test"
+
       - name: Check version matches tag
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
@@ -60,7 +70,7 @@ jobs:
         run: pnpm run make --targets @electron-forge/maker-squirrel --arch x64
 
       - name: Package (Linux, for AppImage)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !startsWith(github.ref_name, 'test-v')
         run: |
           pnpm run package --arch x64
           tar -C out/Stoyak-linux-x64 -czf Stoyak-linux-x64.tar.gz .
@@ -81,9 +91,20 @@ jobs:
           files: |
             out/make/squirrel.windows/x64/*
 
+      - name: Attach to test pre-release
+        if: startsWith(github.ref_name, 'test-v') && runner.os == 'Windows'
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: TEST_NOTES.md
+          prerelease: true
+          make_latest: false
+          files: |
+            out/make/squirrel.windows/x64/*
+
   appimage:
     name: AppImage
     needs: [build]
+    if: ${{ !startsWith(github.ref_name, 'test-v') }}
     runs-on: ubuntu-latest
     container: ghcr.io/pkgforge-dev/archlinux:v2026.05.15
     steps:

@@ -56,6 +56,10 @@ const copyGameDetection = (): Plugin => ({
 // https://vitejs.dev/config
 export default defineConfig({
   plugins: [copyBadges(), copyGameDetection()],
+  // zz: "test" builds Stoyak Test (src/flavor.ts)
+  define: {
+    __STOYAK_FLAVOR__: JSON.stringify(process.env.STOYAK_FLAVOR ?? ""),
+  },
   build: {
     rollupOptions: {
       external: ["node-pipewire"],
