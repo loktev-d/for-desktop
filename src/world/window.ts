@@ -49,6 +49,10 @@ contextBridge.exposeInMainWorld("native", {
     ipcRenderer.send("screenPickerCallback", idx, audio),
 
   isWayland: () => ipcRenderer.invoke("getIsWayland"),
+  streamVisibility:
+    process.platform === "win32"
+      ? (rects: number[][]) => ipcRenderer.invoke("stream:visibility", rects)
+      : undefined,
   destroyVirtualMic: () => ipcRenderer.invoke("destroyVirtualMic"),
 
   // zz: what the user is playing (see src/native/activity)

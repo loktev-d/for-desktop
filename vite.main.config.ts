@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { type Plugin, defineConfig } from "vite";
@@ -55,7 +56,25 @@ const copyGameDetection = (): Plugin => ({
 
 // https://vitejs.dev/config
 export default defineConfig({
-  plugins: [copyBadges(), copyGameDetection()],
+  plugins: [
+    copyBadges(),
+    copyGameDetection(),
+    {
+      name: "stoyak:stream-visibility",
+      apply: "build",
+      buildStart() {
+        if (process.platform !== "win32") return;
+        execFileSync(
+          "go",
+          ["build", "-trimpath", "-o", "../../.vite/visibility.exe", "."],
+          {
+            cwd: path.resolve("native/visibility"),
+            stdio: "inherit",
+          },
+        );
+      },
+    },
+  ],
   // zz: "test" builds Stoyak Test (src/flavor.ts)
   define: {
     __STOYAK_FLAVOR__: JSON.stringify(process.env.STOYAK_FLAVOR ?? ""),

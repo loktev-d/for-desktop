@@ -25,6 +25,7 @@ import {
 import { destroyOverlay, initOverlay } from "./native/overlay";
 import { initTray } from "./native/tray";
 import { destroyVirtualMic, initVirtualMic } from "./native/virtualMic";
+import { initStreamVisibility } from "./native/visibility";
 import { BUILD_URL, createMainWindow, mainWindow } from "./native/window";
 
 // In Flatpak, we have to update the temp dir to a shared directory across host and sandbox;
@@ -123,6 +124,7 @@ if (acquiredLock) {
     initBadges();
     initActivity();
     initOverlay();
+    if (process.platform === "win32") initStreamVisibility();
 
     // follow the link the app was started with; after the tray exists, as
     // showing the window updates the tray menu

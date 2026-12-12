@@ -125,10 +125,7 @@ const config: ForgeConfig = {
       process.platform === "darwin"
         ? `${ASSET_DIR}/icon.icon`
         : `${ASSET_DIR}/icon`,
-    // extraResource: [
-    //   // include all the asset files
-    //   ...globSync(ASSET_DIR + "/**/*"),
-    // ],
+    extraResource: process.platform === "win32" ? [".vite/visibility.exe"] : [],
   },
   rebuildConfig: {},
   makers,
