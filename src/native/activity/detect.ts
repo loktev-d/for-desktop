@@ -76,7 +76,7 @@ export function createGameDetection(
   let native: Native | undefined;
   let timer: NodeJS.Timeout | undefined;
   let wanted = false;
-  let running = new Map<string, RunningGame & { since: number }>();
+  let running = new Map<number, RunningGame & { since: number }>();
   const info = new Map<string, GameInfo>();
 
   // loaded on the first start: nothing to do while the feature is off
@@ -103,17 +103,20 @@ export function createGameDetection(
     if (!native) return;
     try {
       const found = await native.getRunningGames();
-      const next = new Map<string, RunningGame & { since: number }>();
+      if (!wanted) return;
+      const next = new Map<number, RunningGame & { since: number }>();
       for (const game of found) {
+        // A game can have multiple instances or restart between scans.
+        const old = running.get(game.pid);
         next.set(
-          game.id,
-          running.get(game.id) ?? { ...game, since: Date.now() },
+          game.pid,
+          old?.id === game.id ? old : { ...game, since: Date.now() },
         );
       }
 
       const changed =
         next.size !== running.size ||
-        [...next.keys()].some((id) => !running.has(id));
+        [...next].some(([pid, game]) => running.get(pid) !== game);
       running = next;
       if (changed) onChange([...running.values()]);
     } catch (e) {

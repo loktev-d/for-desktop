@@ -1,4 +1,4 @@
-// Windows helper. Only fractions leave this process, never window titles or pixels.
+// Windows helper. Report only visibility fractions or a game focus flag.
 package main
 
 import (
@@ -30,6 +30,13 @@ func (r rect) image() image.Rectangle {
 }
 
 func main() {
+	if len(os.Args) < 2 {
+		return
+	}
+	if os.Args[1] == "--foreground" {
+		watchForeground(os.Args[2:])
+		return
+	}
 	runtime.LockOSThread()
 	// Per-monitor V2. Player coordinates already include the renderer's devicePixelRatio.
 	ok, _, _ := user.NewProc("SetProcessDpiAwarenessContext").Call(^uintptr(3))

@@ -2,10 +2,11 @@ import { join } from "node:path";
 
 import { BrowserWindow, app, globalShortcut, ipcMain, screen } from "electron";
 
-import { isGameRunning, onGamesChange } from "../activity";
+import { gamePids, isGameRunning, onGamesChange } from "../activity";
 import { config, onOverlayConfig } from "../config";
 import { mainWindow } from "../window";
 
+import { createFocusWatcher } from "./focus";
 import { OVERLAY_PAGE } from "./page";
 
 /**
@@ -14,8 +15,8 @@ import { OVERLAY_PAGE } from "./page";
  * have nothing to object to; it shows over borderless (and most
  * "optimised" fullscreen) games.
  *
- * The page sends who is in the call (window.native.overlay.update), the
- * overlay shows it while a game runs and Stoyak is not in front.
+ * The page sends who is in the call (window.native.overlay.update), Windows
+ * shows it only while a recognised game has focus (unless overridden).
  * The hotkey (Shift+` by default) makes it take the mouse: move it, mute,
  * deafen, leave, change its look.
  */
@@ -50,13 +51,8 @@ let hotkey: string | undefined;
 let size = { width: 220, height: 40 };
 const demo = app.commandLine.hasSwitch("overlay-demo");
 
-function wanted() {
-  if (!config.overlay || !state) return false;
-  if (!config.overlayWithoutGame && !isGameRunning() && !demo) return false;
-  // Stoyak itself in front: the call is on screen already
-  if (!interactive && !demo && mainWindow?.isFocused()) return false;
-  return true;
-}
+const focus = createFocusWatcher(update);
+let disposed = false;
 
 /**
  * Saved position, kept on its screen, else the left edge of the primary
@@ -217,10 +213,27 @@ function setHotkey(on: boolean) {
  * Show, hide or create the window as things stand
  */
 function update() {
-  if (!wanted()) {
+  if (disposed) return;
+  const gameOnly = !config.overlayWithoutGame && !demo;
+  if (!config.overlay || !state || (gameOnly && !isGameRunning())) {
+    focus.stop();
     setHotkey(false);
-    // a closed window costs no memory while no game runs
     win?.destroy();
+    return;
+  }
+
+  const checkFocus = gameOnly && process.platform === "win32";
+  if (checkFocus) focus.watch(gamePids());
+  else focus.stop();
+
+  // In edit mode the overlay itself takes focus until its blur handler runs.
+  if (
+    !interactive &&
+    !demo &&
+    (mainWindow?.isFocused() || (checkFocus && !focus.active()))
+  ) {
+    setHotkey(false);
+    win?.hide();
     return;
   }
 
@@ -360,6 +373,8 @@ const DEMO_LABELS: Record<string, string> = {
 };
 
 export function destroyOverlay() {
+  disposed = true;
+  focus.stop();
   setHotkey(false);
   win?.destroy();
 }

@@ -27,7 +27,7 @@ export interface Activity {
 
 const rpcActivities = new Map<
   number,
-  { clientId: string; activity: RpcActivity; at: number }
+  { clientId: string; activity: RpcActivity; at: number; pid?: number }
 >();
 let games: (RunningGame & { since: number })[] = [];
 let current: Activity | null = null;
@@ -52,6 +52,18 @@ export function onGamesChange(listener: () => void) {
 export function isGameRunning() {
   return games.length > 0 || rpcActivities.size > 0;
 }
+
+// Keep PIDs in the main process. They are never part of public activity.
+export function gamePids() {
+  const ids = new Set(games.map((game) => game.pid));
+  for (const { pid } of rpcActivities.values()) {
+    if (pid) ids.add(pid);
+  }
+  return [...ids]
+    .filter((pid) => Number.isSafeInteger(pid) && pid > 0 && pid <= 0xffffffff)
+    .sort((a, b) => a - b);
+}
+
 let rpcServer: ReturnType<typeof createRpcServer> | undefined;
 
 // application name / icon and Rich Presence asset ids, from our proxy
@@ -186,9 +198,14 @@ function update() {
 function apply() {
   if (config.activity) {
     rpcServer ??= createRpcServer({
-      onActivity(socketId, clientId, activity) {
+      onActivity(socketId, clientId, activity, pid) {
         if (activity) {
-          rpcActivities.set(socketId, { clientId, activity, at: Date.now() });
+          rpcActivities.set(socketId, {
+            clientId,
+            activity,
+            at: Date.now(),
+            pid,
+          });
         } else {
           rpcActivities.delete(socketId);
         }

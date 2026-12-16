@@ -5,6 +5,13 @@ import { createInterface } from "node:readline";
 
 import { BUILD_URL, mainWindow } from "./window";
 
+export function visibilityHelperPath() {
+  return join(
+    app.isPackaged ? process.resourcesPath : join(app.getAppPath(), ".vite"),
+    "visibility.exe",
+  );
+}
+
 // Keep one helper while viewing, and fail open to LiveKit on errors.
 export function initStreamVisibility() {
   let helper: ChildProcessWithoutNullStreams | undefined;
@@ -41,16 +48,14 @@ export function initStreamVisibility() {
     if (!mainWindow.isVisible() || mainWindow.isMinimized())
       return rects.map(() => 0);
     if (!helper) {
-      const path = join(
-        app.isPackaged
-          ? process.resourcesPath
-          : join(app.getAppPath(), ".vite"),
-        "visibility.exe",
-      );
       const handle = mainWindow.getNativeWindowHandle().readBigUInt64LE();
-      const child = (helper = spawn(path, [handle.toString()], {
-        windowsHide: true,
-      }));
+      const child = (helper = spawn(
+        visibilityHelperPath(),
+        [handle.toString()],
+        {
+          windowsHide: true,
+        },
+      ));
       const failed = () => {
         if (helper !== child) return;
         retryAfter = Date.now() + 30000;
