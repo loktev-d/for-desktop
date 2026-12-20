@@ -150,8 +150,7 @@ export function startCaptureDiagnostics() {
       nodeIntegration: false,
     },
   });
-  const page = view.webContents;
-  const session = page.debugger;
+  const session = view.webContents.debugger;
   const controller = new AbortController();
   let previous: Histogram[] | undefined;
   let busy = false;
@@ -159,19 +158,13 @@ export function startCaptureDiagnostics() {
   let trace: Awaited<ReturnType<typeof measureTrace>> | null;
   const stop = () => {
     controller.abort();
-    if (!page.isDestroyed()) {
+    if (view.webContents && !view.webContents.isDestroyed()) {
       if (session.isAttached()) session.detach();
-      page.close();
+      view.webContents.close();
     }
   };
-  try {
-    session.attach();
-  } catch {
-    stop();
-    return;
-  }
   async function sample() {
-    if (busy || !session.isAttached()) return;
+    if (busy || controller.signal.aborted) return;
     if (Date.now() >= nextTrace && !recording) {
       nextTrace = Date.now() + 12000;
       void measureTrace(controller.signal).then(
@@ -187,6 +180,10 @@ export function startCaptureDiagnostics() {
     const latest = trace;
     trace = undefined;
     try {
+      if (!session.isAttached()) {
+        session.attach();
+        previous = undefined;
+      }
       const { histograms } = (await session.sendCommand(
         "Browser.getHistograms",
         { query: "WebRTC.DesktopCapture.Win." },

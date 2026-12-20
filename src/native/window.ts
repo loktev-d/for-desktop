@@ -70,7 +70,7 @@ export function createMainWindow() {
 
   if (TEST_BUILD) {
     const view = mainWindow.webContents;
-    let capture: ReturnType<typeof startCaptureDiagnostics>;
+    let capture: ReturnType<typeof startCaptureDiagnostics> | undefined;
     const trusted = (event: Electron.IpcMainInvokeEvent) =>
       event.senderFrame === view.mainFrame &&
       view.getURL().startsWith("https://stoat.zz.dvp.flant.dev/");
