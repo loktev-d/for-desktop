@@ -14,6 +14,7 @@ import {
 import windowIconAsset from "../../assets/desktop/icon.png?asset";
 
 import { TEST_BUILD } from "../flavor";
+import { startCaptureDiagnostics, zeroCopyState } from "./captureDiagnostics";
 import { config } from "./config";
 import { encoderDiagnostics } from "./encoderDiagnostics";
 import { updateTrayMenu } from "./tray";
@@ -69,8 +70,21 @@ export function createMainWindow() {
 
   if (TEST_BUILD) {
     const view = mainWindow.webContents;
+    let capture: ReturnType<typeof startCaptureDiagnostics>;
+    const trusted = (event: Electron.IpcMainInvokeEvent) =>
+      event.senderFrame === view.mainFrame &&
+      view.getURL().startsWith("https://stoat.zz.dvp.flant.dev/");
+    view.ipc.handle("test:zero-copy", (event, next: boolean) => {
+      if (trusted(event) && typeof next === "boolean")
+        return zeroCopyState(next);
+    });
+    view.ipc.handle("test:capture", (event) =>
+      trusted(event) ? capture?.sample() : undefined,
+    );
     let original: boolean | undefined;
     function restore() {
+      capture?.stop();
+      capture = undefined;
       if (original === undefined) return;
       view.setBackgroundThrottling(original);
       original = undefined;
@@ -79,16 +93,13 @@ export function createMainWindow() {
       if (details.isMainFrame && !details.isSameDocument) restore();
     });
     view.on("render-process-gone", restore);
+    view.once("destroyed", () => capture?.stop());
     view.ipc.handle("test:stream", async (event, active: boolean) => {
-      if (
-        event.senderFrame !== view.mainFrame ||
-        new URL(view.getURL()).origin !== "https://stoat.zz.dvp.flant.dev" ||
-        typeof active !== "boolean"
-      )
-        return;
+      if (!trusted(event) || typeof active !== "boolean") return;
       if (active) {
         original ??= view.getBackgroundThrottling();
         view.setBackgroundThrottling(false);
+        capture ??= startCaptureDiagnostics();
       } else restore();
       return {
         version: app.getVersion(),
@@ -97,6 +108,7 @@ export function createMainWindow() {
         backgroundThrottling: view.getBackgroundThrottling(),
         acceleration: app.isHardwareAccelerationEnabled(),
         videoEncode: app.getGPUFeatureStatus().video_encode,
+        zeroCopy: zeroCopyState(),
         gpu: active ? await encoderDiagnostics() : undefined,
       };
     });

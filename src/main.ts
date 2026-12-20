@@ -15,6 +15,7 @@ import started from "electron-squirrel-startup";
 import { destroyActivity, initActivity } from "./native/activity";
 import { initAutoLaunch } from "./native/autoLaunch";
 import { initBadges } from "./native/badges";
+import { configureCapture } from "./native/captureDiagnostics";
 import { config } from "./native/config";
 import {
   findDeepLink,
@@ -55,6 +56,8 @@ if (started) {
 const UPDATE_BASE_URL = TEST_BUILD
   ? "https://stoat.zz.dvp.flant.dev/desktop/test"
   : "https://stoat.zz.dvp.flant.dev/desktop";
+
+if (TEST_BUILD) configureCapture();
 
 // disable hw-accel if so requested
 if (!config.hardwareAcceleration) {

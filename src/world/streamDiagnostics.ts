@@ -1,10 +1,24 @@
 export function installStreamDiagnostics() {
+  type Mode = { active: boolean; next: boolean };
+  type NativeCapture = {
+    intervals: { backend: string; frames: number; meanMs: number }[] | null;
+    trace?: unknown;
+  };
+  const diagnostics = (
+    window as unknown as {
+      stoyakTestCapture: {
+        sample: () => Promise<NativeCapture | undefined>;
+        setZeroCopy: (next: boolean) => Promise<Mode>;
+      };
+    }
+  ).stoyakTestCapture;
   const streamState = (
     window as unknown as {
       stoyakTestStream: (active: boolean) => Promise<{
         backgroundThrottling: boolean;
         videoEncode: string;
         acceleration: boolean;
+        zeroCopy: Mode;
         gpu?: {
           limits?: { profiles: { description: string; value: string }[] };
         };
@@ -207,7 +221,7 @@ export function installStreamDiagnostics() {
     };
   }
 
-  type Sample = ReturnType<typeof sample>;
+  type Sample = ReturnType<typeof sample> & { nativeCapture?: NativeCapture };
   let current: RTCRtpSender | undefined;
   let stop: (() => void) | undefined;
 
@@ -267,6 +281,8 @@ export function installStreamDiagnostics() {
         <summary>Диагностика стрима</summary>
         <div></div>
         <label><input type="checkbox">Simulcast со следующего стрима</label>
+        <label><input type="checkbox" disabled>Zero Copy после перезапуска</label>
+        <small id="capture-mode">Проверка режима захвата…</small>
         <small>Последние 3 минуты · без видео и звука</small>
         <footer><button>Скопировать отчёт</button><button>Закрыть</button></footer>
       </details>`;
@@ -278,6 +294,32 @@ export function installStreamDiagnostics() {
     toggle.checked = simulcast;
     toggle.onchange = () => {
       simulcast = toggle.checked;
+    };
+    const zero = root.querySelectorAll("input")[1];
+    const hint = root.querySelector("#capture-mode")!;
+    function showMode(mode: Mode) {
+      zero.checked = mode.next;
+      zero.disabled = false;
+      hint.textContent =
+        "Сейчас Zero Copy " +
+        (mode.active ? "включён" : "выключен") +
+        (mode.active !== mode.next
+          ? ". Перезапусти Stoyak Test через трей."
+          : "");
+    }
+    void runtime.then((app) => {
+      if (app?.zeroCopy) showMode(app.zeroCopy);
+      else hint.textContent = "Режим захвата недоступен";
+    });
+    zero.onchange = async () => {
+      zero.disabled = true;
+      try {
+        showMode(await diagnostics.setZeroCopy(zero.checked));
+      } catch {
+        zero.checked = !zero.checked;
+        zero.disabled = false;
+        hint.textContent = "Не удалось сохранить режим";
+      }
     };
     copy.disabled = true;
     copy.textContent = "Идёт проверка…";
@@ -340,6 +382,16 @@ export function installStreamDiagnostics() {
         lines.join("\n"),
         status + "\nВидеослоёв WebRTC · " + s.layers.length,
       ];
+      for (const entry of s.nativeCapture?.intervals ?? []) {
+        blocks.push(
+          entry.backend +
+            " · " +
+            entry.meanMs +
+            " мс/кадр · " +
+            entry.frames +
+            " кадров за интервал",
+        );
+      }
       for (const l of s.layers) {
         const title =
           (l.rid === "q"
@@ -415,9 +467,15 @@ export function installStreamDiagnostics() {
       if (pending) return;
       pending = true;
       try {
-        const stats = await sender.getStats();
+        const [stats, nativeCapture] = await Promise.all([
+          sender.getStats(),
+          diagnostics.sample().catch(() => undefined),
+        ]);
         if (current !== sender) return;
-        const row = sample(sender, track, stats, previous);
+        const row: Sample = {
+          ...sample(sender, track, stats, previous),
+          nativeCapture,
+        };
         previous = stats;
         history.push(row);
         while (
@@ -444,7 +502,7 @@ export function installStreamDiagnostics() {
       try {
         await navigator.clipboard.writeText(
           JSON.stringify({
-            version: 3,
+            version: 4,
             runtime: await runtime,
             probes: await probes,
             captureInfo,

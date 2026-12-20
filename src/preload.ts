@@ -14,5 +14,9 @@ if (
   contextBridge.exposeInMainWorld("stoyakTestStream", (active: boolean) =>
     ipcRenderer.invoke("test:stream", active),
   );
+  contextBridge.exposeInMainWorld("stoyakTestCapture", {
+    sample: () => ipcRenderer.invoke("test:capture"),
+    setZeroCopy: (next: boolean) => ipcRenderer.invoke("test:zero-copy", next),
+  });
   contextBridge.executeInMainWorld({ func: installStreamDiagnostics });
 }
