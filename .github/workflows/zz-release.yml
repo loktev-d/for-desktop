@@ -76,6 +76,28 @@ jobs:
           v=$(node -p "require('./package.json').version")
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "package.json $v != tag ${GITHUB_REF_NAME}"; exit 1; }
 
+      - name: Prepare GStreamer libraries
+        if: runner.os == 'Windows' && startsWith(github.ref_name, 'test-v')
+        working-directory: native/stream-probe
+        shell: pwsh
+        run: |
+          python -m pip install pefile==2024.8.26
+          python -m pip install --no-deps --only-binary=:all: --target target/wheels gstreamer-libs==1.28.10 gstreamer-plugins==1.28.10 gstreamer-plugins-restricted==1.28.10 gstreamer-plugins-libs==1.28.10 gstreamer-ext-runtime==1.28.10
+          python imports.py target/wheels target/imports >> $env:GITHUB_ENV
+      - name: Build native screen publisher
+        if: runner.os == 'Windows' && startsWith(github.ref_name, 'test-v')
+        working-directory: native/stream-probe
+        shell: pwsh
+        run: |
+          $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "-Ctarget-feature=+crt-static"
+          cargo build --locked --release --target x86_64-pc-windows-msvc --features publish --bin stoyak-share
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python package.py target/x86_64-pc-windows-msvc/release/stoyak-share.exe target/share.zip target/wheels
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive target/share.zip target -Force
+          Remove-Item target/Stoyak-Share/PLAN.md,target/Stoyak-Share/SHARE.md
+          if (!(Test-Path target/Stoyak-Share/plugins/gstd3d11.dll)) { throw "Missing GStreamer" }
+
       - name: Make (Windows, Squirrel installer)
         if: runner.os == 'Windows'
         run: pnpm run make --targets @electron-forge/maker-squirrel --arch x64
@@ -84,6 +106,8 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           if (!(Test-Path 'out/*-win32-x64/resources/visibility.exe')) { throw 'Missing visibility.exe' }
+
+          if ($env:STOYAK_FLAVOR -eq 'test' -and !(Test-Path 'out/*-win32-x64/resources/Stoyak-Share/stoyak-share.exe')) { throw 'Missing native publisher' }
 
       - name: Package (Linux, for AppImage)
         if: runner.os == 'Linux' && !startsWith(github.ref_name, 'test-v')

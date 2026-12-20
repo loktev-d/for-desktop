@@ -17,6 +17,7 @@ import { TEST_BUILD } from "../flavor";
 import { startCaptureDiagnostics, zeroCopyState } from "./captureDiagnostics";
 import { config } from "./config";
 import { encoderDiagnostics } from "./encoderDiagnostics";
+import { installNativeShare } from "./nativeShare";
 import { updateTrayMenu } from "./tray";
 import { startVirtualMic } from "./virtualMic";
 
@@ -68,12 +69,14 @@ export function createMainWindow() {
     },
   });
 
+  let selectScreen: ReturnType<typeof installNativeShare>;
   if (TEST_BUILD) {
     const view = mainWindow.webContents;
     let capture: ReturnType<typeof startCaptureDiagnostics> | undefined;
     const trusted = (event: Electron.IpcMainInvokeEvent) =>
       event.senderFrame === view.mainFrame &&
       view.getURL().startsWith("https://stoat.zz.dvp.flant.dev/");
+    selectScreen = installNativeShare(view, trusted);
     view.ipc.handle("test:zero-copy", (event, next: boolean) => {
       if (trusted(event) && typeof next === "boolean")
         return zeroCopyState(next);
@@ -284,7 +287,16 @@ export function createMainWindow() {
           }
           ipcMain.once(
             "screenPickerCallback",
-            (_, idx: number, audio: boolean) => {
+            (event, idx: number, audio: boolean, native?: boolean) => {
+              if (
+                event.sender !== mainWindow.webContents ||
+                event.senderFrame !== mainWindow.webContents.mainFrame ||
+                !Number.isInteger(idx)
+              ) {
+                callback({});
+                return;
+              }
+              selectScreen?.(native === true ? sources[idx] : undefined);
               if (idx < 0 || idx >= sources.length) {
                 callback({});
               } else {
@@ -315,6 +327,10 @@ export function createMainWindow() {
                   : undefined;
               return {
                 idx: idx,
+                nativeAvailable:
+                  !!selectScreen &&
+                  !!source.display_id &&
+                  source.id.startsWith("screen:"),
                 name: source.name,
                 isFullScreen: source.id.startsWith("screen"),
                 image: image?.toDataURL(),

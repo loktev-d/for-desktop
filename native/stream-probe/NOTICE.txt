@@ -1,0 +1,13 @@
+Internal evaluation build. Review licensing before redistribution.
+GStreamer and plugins 1.28.10, GLib and related libraries from the GStreamer
+binary distribution (gstreamer-libs, gstreamer-plugins, gstreamer-plugins-restricted).
+https://gstreamer.freedesktop.org/src/
+https://gitlab.freedesktop.org/gstreamer/cerbero
+https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+Microsoft Visual C++ runtime from gstreamer-ext-runtime 1.28.10.
+https://visualstudio.microsoft.com/license-terms/
+Rust dependencies are listed in Cargo.lock in the source tree.
+LiveKit Rust SDK and livekit-capture (Apache-2.0)
+https://github.com/livekit/rust-sdks
+WebRTC and third-party components
+https://webrtc.googlesource.com/src/+/main/LICENSE

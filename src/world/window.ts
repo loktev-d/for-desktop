@@ -45,8 +45,8 @@ contextBridge.exposeInMainWorld("native", {
     ipcRenderer.removeAllListeners(eventName);
     ipcRenderer.once(eventName, (_, sources) => onScreenPick(sources));
   },
-  screenPickerCallback: (idx: number, audio: boolean) =>
-    ipcRenderer.send("screenPickerCallback", idx, audio),
+  screenPickerCallback: (idx: number, audio: boolean, native = false) =>
+    ipcRenderer.send("screenPickerCallback", idx, audio, native),
 
   isWayland: () => ipcRenderer.invoke("getIsWayland"),
   streamVisibility:

@@ -1,0 +1,27 @@
+[package]
+name = "stoyak-stream-probe"
+version = "0.2.0"
+edition = "2024"
+publish = false
+
+[features]
+publish = ["dep:livekit-capture", "dep:livekit", "dep:tokio"]
+
+[[bin]]
+name = "stoyak-share"
+path = "src/bin/share.rs"
+required-features = ["publish"]
+
+[dependencies]
+livekit-capture = { version = "=0.3.4", default-features = false, features = ["source-gstreamer"], optional = true }
+livekit = { version = "0.14", features = ["native-tls"], optional = true }
+tokio = { version = "1", features = ["macros","rt-multi-thread","time"], optional = true }
+anyhow = "1"
+gst = { package = "gstreamer", version = "0.25.4", features = ["v1_24"] }
+serde_json = "1"
+
+[profile.release]
+strip = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Graphics_Gdi"] }

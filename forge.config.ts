@@ -125,7 +125,13 @@ const config: ForgeConfig = {
       process.platform === "darwin"
         ? `${ASSET_DIR}/icon.icon`
         : `${ASSET_DIR}/icon`,
-    extraResource: process.platform === "win32" ? [".vite/visibility.exe"] : [],
+    extraResource:
+      process.platform === "win32"
+        ? [
+            ".vite/visibility.exe",
+            ...(TEST_BUILD ? ["native/stream-probe/target/Stoyak-Share"] : []),
+          ]
+        : [],
   },
   rebuildConfig: {},
   makers,

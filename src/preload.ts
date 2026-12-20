@@ -18,5 +18,18 @@ if (
     sample: () => ipcRenderer.invoke("test:capture"),
     setZeroCopy: (next: boolean) => ipcRenderer.invoke("test:zero-copy", next),
   });
+  if (process.platform === "win32")
+    contextBridge.exposeInMainWorld("stoyakShare", {
+      start: (token: string, height: number, fps: number) =>
+        ipcRenderer.invoke("share:start", token, height, fps),
+      stop: () => ipcRenderer.invoke("share:stop"),
+      onEnded: (callback: () => void) => {
+        const listener = () => callback();
+        ipcRenderer.once("share:ended", listener);
+        return () => {
+          ipcRenderer.removeListener("share:ended", listener);
+        };
+      },
+    });
   contextBridge.executeInMainWorld({ func: installStreamDiagnostics });
 }
