@@ -5,6 +5,9 @@ export function installStreamDiagnostics() {
         backgroundThrottling: boolean;
         videoEncode: string;
         acceleration: boolean;
+        gpu?: {
+          limits?: { profiles: { description: string; value: string }[] };
+        };
       }>;
     }
   ).stoyakTestStream;
@@ -23,7 +26,7 @@ export function installStreamDiagnostics() {
           .filter((c) => c.mimeType.toLowerCase() === contentType.toLowerCase())
           .map((c) => c.sdpFmtpLine ?? "");
         const video = { width, height, framerate, bitrate };
-        let webrtc, preferHardware;
+        let webrtc;
         try {
           const { supported, smooth, powerEfficient } =
             await navigator.mediaCapabilities.encodingInfo({
@@ -34,22 +37,56 @@ export function installStreamDiagnostics() {
         } catch {
           webrtc = null;
         }
-        const codec = name === "H264" ? "avc1.42E034" : "av01.0.13M.08";
-        try {
-          preferHardware = (
-            await VideoEncoder.isConfigSupported({
-              ...video,
-              codec,
-              hardwareAcceleration: "prefer-hardware",
-              latencyMode: "realtime",
-            })
-          ).supported;
-        } catch {
-          preferHardware = null;
-        }
-        return { name, profiles, codec, ...video, webrtc, preferHardware };
+        const variants =
+          name === "H264"
+            ? [
+                ["Baseline", "avc1.420034"],
+                ["Constrained Baseline", "avc1.42E034"],
+                ["Main", "avc1.4D0034"],
+                ["High", "avc1.640034"],
+              ]
+            : [["Main", "av01.0.13M.08"]];
+        const webCodecs = await Promise.all(
+          variants.map(async ([profile, codec]) => {
+            try {
+              const result = await VideoEncoder.isConfigSupported({
+                ...video,
+                codec,
+                hardwareAcceleration: "prefer-hardware",
+                latencyMode: "realtime",
+              });
+              return { profile, codec, preferHardware: result.supported };
+            } catch {
+              return { profile, codec, preferHardware: null };
+            }
+          }),
+        );
+        return { name, profiles, ...video, webrtc, webCodecs };
       }),
     );
+  }
+  async function probeSizes(
+    width: number,
+    height: number,
+    framerate: number,
+    bitrate: number,
+  ) {
+    const rows = await probe(width, height, framerate, bitrate);
+    for (const [w, h] of [
+      [1280, 720],
+      [1720, 720],
+      [1920, 1080],
+      [2560, 1440],
+      [2580, 1080],
+      [3440, 1440],
+      [3840, 2160],
+    ]) {
+      for (const fps of [30, 60]) {
+        if (w === width && h === height && fps === framerate) continue;
+        rows.push(...(await probe(w, h, fps, bitrate)));
+      }
+    }
+    return rows;
   }
   function constraints(video?: MediaTrackConstraints | boolean) {
     if (!video || typeof video === "boolean") return;
@@ -192,34 +229,20 @@ export function installStreamDiagnostics() {
     current = sender;
     const runtime = streamState(true).catch(() => null);
     const settings = track.getSettings();
-    const probes = probe(
-      settings.width ?? 3440,
-      settings.height ?? 1440,
-      settings.frameRate ?? 60,
-      Math.max(
-        ...sender.getParameters().encodings.map((e) => e.maxBitrate ?? 0),
-      ) || 12000000,
-    ).catch(() => null);
-    let status = "Проверка ускорения…";
-    void Promise.all([runtime, probes]).then(([app, results]) => {
-      status = [
-        "Electron · видеокодирование " + (app?.videoEncode ?? "—"),
-        "Фоновое ограничение · " +
-          (app ? (app.backgroundThrottling ? "вкл" : "выкл") : "—"),
-        ...(results ?? []).map(
-          (r) =>
-            r.name +
-            " · WebRTC " +
-            (!r.webrtc
-              ? "нет данных"
-              : !r.webrtc.supported
-                ? "недоступен"
-                : r.webrtc.powerEfficient
-                  ? "энергоэффективный"
-                  : "без признака энергоэффективности"),
-        ),
-      ].join("\n");
-    });
+    const timeout = new Promise<null>((resolve) =>
+      setTimeout(() => resolve(null), 8000),
+    );
+    const probes = Promise.race([
+      timeout,
+      probeSizes(
+        settings.width ?? 3440,
+        settings.height ?? 1440,
+        settings.frameRate ?? 60,
+        Math.max(
+          ...sender.getParameters().encodings.map((e) => e.maxBitrate ?? 0),
+        ) || 12000000,
+      ),
+    ]).catch(() => null);
     const host = document.createElement("div");
     host.id = "stoyak-stream-diagnostics";
     const root = host.attachShadow({ mode: "open" });
@@ -256,6 +279,33 @@ export function installStreamDiagnostics() {
     toggle.onchange = () => {
       simulcast = toggle.checked;
     };
+    copy.disabled = true;
+    copy.textContent = "Идёт проверка…";
+    let status = "Проверка ускорения…";
+    void Promise.all([runtime, probes]).then(([app, results]) => {
+      copy.disabled = false;
+      copy.textContent = "Скопировать отчёт";
+      status = [
+        "Electron · видеокодирование " + (app?.videoEncode ?? "—"),
+        "Фоновое ограничение · " +
+          (app ? (app.backgroundThrottling ? "вкл" : "выкл") : "—"),
+        "Профили GPU · " + (app?.gpu?.limits?.profiles.length ?? "нет данных"),
+        ...(results ?? [])
+          .slice(0, 2)
+          .map(
+            (r) =>
+              r.name +
+              " · WebRTC " +
+              (!r.webrtc
+                ? "нет данных"
+                : !r.webrtc.supported
+                  ? "недоступен"
+                  : r.webrtc.powerEfficient
+                    ? "энергоэффективный"
+                    : "без признака энергоэффективности"),
+          ),
+      ].join("\n");
+    });
     const capabilities = track.getCapabilities();
     const captureInfo = {
       simulcastRequested: requested,
@@ -394,7 +444,7 @@ export function installStreamDiagnostics() {
       try {
         await navigator.clipboard.writeText(
           JSON.stringify({
-            version: 2,
+            version: 3,
             runtime: await runtime,
             probes: await probes,
             captureInfo,

@@ -15,6 +15,7 @@ import windowIconAsset from "../../assets/desktop/icon.png?asset";
 
 import { TEST_BUILD } from "../flavor";
 import { config } from "./config";
+import { encoderDiagnostics } from "./encoderDiagnostics";
 import { updateTrayMenu } from "./tray";
 import { startVirtualMic } from "./virtualMic";
 
@@ -78,7 +79,7 @@ export function createMainWindow() {
       if (details.isMainFrame && !details.isSameDocument) restore();
     });
     view.on("render-process-gone", restore);
-    view.ipc.handle("test:stream", (event, active: boolean) => {
+    view.ipc.handle("test:stream", async (event, active: boolean) => {
       if (
         event.senderFrame !== view.mainFrame ||
         new URL(view.getURL()).origin !== "https://stoat.zz.dvp.flant.dev" ||
@@ -96,6 +97,7 @@ export function createMainWindow() {
         backgroundThrottling: view.getBackgroundThrottling(),
         acceleration: app.isHardwareAccelerationEnabled(),
         videoEncode: app.getGPUFeatureStatus().video_encode,
+        gpu: active ? await encoderDiagnostics() : undefined,
       };
     });
   }
