@@ -1,10 +1,13 @@
-## Stoyak Test
+## Stoyak Test · Диагностика стримов
 
-Test build of the next Stoyak. It installs **next to** Stoyak, has its own
-settings and login, and updates itself from its own test channel. Stoyak
-itself is not touched.
+Тестовая версия для Windows x64 ставится рядом с обычным Stoyak. У неё отдельные настройки, вход и канал обновлений.
 
-Install: run `stoyak-test-setup.exe` below, or
-https://stoat.zz.dvp.flant.dev/desktop/test/win32/x64/stoyak-test-setup.exe
+[Скачать установщик](https://stoat.zz.dvp.flant.dev/desktop/test/win32/x64/stoyak-test-setup.exe)
 
-To remove: Windows Settings → Apps → Stoyak Test → Uninstall.
+1. Запусти трансляцию в Stoyak Test. В правом верхнем углу появится кнопка «Диагностика».
+2. Оставь Stoyak на переднем плане на 10 секунд, затем переключись на игру на 20–30 секунд.
+3. Вернись в Stoyak, раскрой диагностику и нажми «Скопировать отчёт».
+
+Отчёт хранит до трёх минут замеров в памяти и остаётся доступен после остановки трансляции до закрытия панели, перезагрузки приложения или следующего стрима. В нём есть размеры и FPS источника, статистика каждого видеослоя, фокус окна и показатели сети. Часть полей зависит от доступности данных в WebRTC.
+
+Диагностика не записывает изображение или звук и не отправляет отчёт автоматически.
