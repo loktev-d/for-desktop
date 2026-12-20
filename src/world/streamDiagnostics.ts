@@ -1,4 +1,56 @@
 export function installStreamDiagnostics() {
+  const streamState = (
+    window as unknown as {
+      stoyakTestStream: (active: boolean) => Promise<{
+        backgroundThrottling: boolean;
+        videoEncode: string;
+        acceleration: boolean;
+      }>;
+    }
+  ).stoyakTestStream;
+  let simulcast = true;
+  async function probe(
+    width: number,
+    height: number,
+    framerate: number,
+    bitrate: number,
+  ) {
+    const codecs = RTCRtpSender.getCapabilities("video")?.codecs ?? [];
+    return Promise.all(
+      ["H264", "AV1"].map(async (name) => {
+        const contentType = "video/" + name;
+        const profiles = codecs
+          .filter((c) => c.mimeType.toLowerCase() === contentType.toLowerCase())
+          .map((c) => c.sdpFmtpLine ?? "");
+        const video = { width, height, framerate, bitrate };
+        let webrtc, preferHardware;
+        try {
+          const { supported, smooth, powerEfficient } =
+            await navigator.mediaCapabilities.encodingInfo({
+              type: "webrtc",
+              video: { ...video, contentType },
+            });
+          webrtc = { supported, smooth, powerEfficient };
+        } catch {
+          webrtc = null;
+        }
+        const codec = name === "H264" ? "avc1.42E034" : "av01.0.13M.08";
+        try {
+          preferHardware = (
+            await VideoEncoder.isConfigSupported({
+              ...video,
+              codec,
+              hardwareAcceleration: "prefer-hardware",
+              latencyMode: "realtime",
+            })
+          ).supported;
+        } catch {
+          preferHardware = null;
+        }
+        return { name, profiles, codec, ...video, webrtc, preferHardware };
+      }),
+    );
+  }
   function constraints(video?: MediaTrackConstraints | boolean) {
     if (!video || typeof video === "boolean") return;
     return {
@@ -77,6 +129,9 @@ export function installStreamDiagnostics() {
               : NaN,
           ),
           codec: stats.get(s.codecId)?.mimeType,
+          fmtp: stats.get(s.codecId)?.sdpFmtpLine,
+          limitationDurations: s.qualityLimitationDurations,
+          resolutionChanges: s.qualityLimitationResolutionChanges,
           encoder: s.encoderImplementation,
           powerEfficient: s.powerEfficientEncoder,
           limitation: s.qualityLimitationReason,
@@ -119,7 +174,11 @@ export function installStreamDiagnostics() {
   let current: RTCRtpSender | undefined;
   let stop: (() => void) | undefined;
 
-  function monitor(sender: RTCRtpSender) {
+  function monitor(
+    sender: RTCRtpSender,
+    pc: RTCPeerConnection,
+    requested: boolean,
+  ) {
     const track = sender.track;
     if (
       !track ||
@@ -131,6 +190,36 @@ export function installStreamDiagnostics() {
     stop?.();
     document.getElementById("stoyak-stream-diagnostics")?.remove();
     current = sender;
+    const runtime = streamState(true).catch(() => null);
+    const settings = track.getSettings();
+    const probes = probe(
+      settings.width ?? 3440,
+      settings.height ?? 1440,
+      settings.frameRate ?? 60,
+      Math.max(
+        ...sender.getParameters().encodings.map((e) => e.maxBitrate ?? 0),
+      ) || 12000000,
+    ).catch(() => null);
+    let status = "Проверка ускорения…";
+    void Promise.all([runtime, probes]).then(([app, results]) => {
+      status = [
+        "Electron · видеокодирование " + (app?.videoEncode ?? "—"),
+        "Фоновое ограничение · " +
+          (app ? (app.backgroundThrottling ? "вкл" : "выкл") : "—"),
+        ...(results ?? []).map(
+          (r) =>
+            r.name +
+            " · WebRTC " +
+            (!r.webrtc
+              ? "нет данных"
+              : !r.webrtc.supported
+                ? "недоступен"
+                : r.webrtc.powerEfficient
+                  ? "энергоэффективный"
+                  : "без признака энергоэффективности"),
+        ),
+      ].join("\n");
+    });
     const host = document.createElement("div");
     host.id = "stoyak-stream-diagnostics";
     const root = host.attachShadow({ mode: "open" });
@@ -144,6 +233,8 @@ export function installStreamDiagnostics() {
         section,footer{border-top:1px solid var(--md-sys-color-outline-variant,#37383e);padding:10px 13px}
         section{white-space:pre-line;overflow-wrap:anywhere;user-select:text}
         section::first-line{font-weight:600}
+        label{display:flex;align-items:center;gap:7px;cursor:pointer;padding:0 13px 10px}
+        input{accent-color:var(--md-sys-color-primary,#f2b94f)}
         footer{display:flex;align-items:center;justify-content:space-between}
         button{background:transparent;border:0;padding:4px}
         button:hover{background:color-mix(in srgb,currentColor 10%, transparent);border-radius:6px}
@@ -152,6 +243,7 @@ export function installStreamDiagnostics() {
       <details>
         <summary>Диагностика стрима</summary>
         <div></div>
+        <label><input type="checkbox">Simulcast со следующего стрима</label>
         <small>Последние 3 минуты · без видео и звука</small>
         <footer><button>Скопировать отчёт</button><button>Закрыть</button></footer>
       </details>`;
@@ -159,8 +251,14 @@ export function installStreamDiagnostics() {
     const summary = root.querySelector("summary")!;
     const content = root.querySelector("div")!;
     const [copy, close] = root.querySelectorAll("button");
+    const toggle = root.querySelector("input")!;
+    toggle.checked = simulcast;
+    toggle.onchange = () => {
+      simulcast = toggle.checked;
+    };
     const capabilities = track.getCapabilities();
     const captureInfo = {
+      simulcastRequested: requested,
       requested: sources.get(track),
       maxWidth: capabilities.width?.max,
       maxHeight: capabilities.height?.max,
@@ -188,7 +286,10 @@ export function installStreamDiagnostics() {
           fps(s.capture.frameRate),
         "Источник WebRTC  " + size(s.source) + " · " + fps(s.source.fps),
       ];
-      const blocks = [lines.join("\n")];
+      const blocks = [
+        lines.join("\n"),
+        status + "\nВидеослоёв WebRTC · " + s.layers.length,
+      ];
       for (const l of s.layers) {
         const title =
           (l.rid === "q"
@@ -248,13 +349,18 @@ export function installStreamDiagnostics() {
       clearInterval(timer);
       track.removeEventListener("ended", finish);
       if (current === sender) {
+        void streamState(false).catch(() => null);
         current = undefined;
         stop = undefined;
       }
       summary.textContent = "Стрим завершён · Отчёт";
     };
     const tick = async () => {
-      if (sender.track !== track || track.readyState === "ended")
+      if (
+        pc.signalingState === "closed" ||
+        sender.track !== track ||
+        track.readyState === "ended"
+      )
         return finish();
       if (pending) return;
       pending = true;
@@ -282,13 +388,18 @@ export function installStreamDiagnostics() {
     stop = finish;
     track.addEventListener("ended", finish, { once: true });
     close.onclick = () => {
-      finish();
       host.remove();
     };
     copy.onclick = async () => {
       try {
         await navigator.clipboard.writeText(
-          JSON.stringify({ version: 1, captureInfo, samples: history }),
+          JSON.stringify({
+            version: 2,
+            runtime: await runtime,
+            probes: await probes,
+            captureInfo,
+            samples: history,
+          }),
         );
         copy.textContent = "Скопировано";
       } catch {
@@ -302,15 +413,40 @@ export function installStreamDiagnostics() {
   const proto = RTCPeerConnection.prototype;
   proto.addTransceiver = new Proxy(proto.addTransceiver, {
     apply(target, pc, args) {
+      const requested = simulcast;
+      const [track, init] = args as [
+        MediaStreamTrack | string,
+        RTCRtpTransceiverInit | undefined,
+      ];
+      const layers = init?.sendEncodings;
+      if (
+        !requested &&
+        typeof track !== "string" &&
+        track.kind === "video" &&
+        (sources.has(track) || track.getSettings().displaySurface) &&
+        layers &&
+        layers.length > 1
+      ) {
+        const top = {
+          ...layers.reduce((a, b) =>
+            (a.scaleResolutionDownBy ?? 1) <= (b.scaleResolutionDownBy ?? 1)
+              ? a
+              : b,
+          ),
+        };
+        delete top.rid;
+        args[1] = { ...init, sendEncodings: [{ ...top, active: true }] };
+      }
       const result = Reflect.apply(target, pc, args);
-      queueMicrotask(() => monitor(result.sender));
+      queueMicrotask(() => monitor(result.sender, pc, requested));
       return result;
     },
   });
   proto.addTrack = new Proxy(proto.addTrack, {
     apply(target, pc, args) {
+      const requested = simulcast;
       const sender = Reflect.apply(target, pc, args);
-      queueMicrotask(() => monitor(sender));
+      queueMicrotask(() => monitor(sender, pc, requested));
       return sender;
     },
   });

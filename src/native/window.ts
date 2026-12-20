@@ -13,6 +13,7 @@ import {
 
 import windowIconAsset from "../../assets/desktop/icon.png?asset";
 
+import { TEST_BUILD } from "../flavor";
 import { config } from "./config";
 import { updateTrayMenu } from "./tray";
 import { startVirtualMic } from "./virtualMic";
@@ -64,6 +65,40 @@ export function createMainWindow() {
       spellcheck: true,
     },
   });
+
+  if (TEST_BUILD) {
+    const view = mainWindow.webContents;
+    let original: boolean | undefined;
+    function restore() {
+      if (original === undefined) return;
+      view.setBackgroundThrottling(original);
+      original = undefined;
+    }
+    view.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) restore();
+    });
+    view.on("render-process-gone", restore);
+    view.ipc.handle("test:stream", (event, active: boolean) => {
+      if (
+        event.senderFrame !== view.mainFrame ||
+        new URL(view.getURL()).origin !== "https://stoat.zz.dvp.flant.dev" ||
+        typeof active !== "boolean"
+      )
+        return;
+      if (active) {
+        original ??= view.getBackgroundThrottling();
+        view.setBackgroundThrottling(false);
+      } else restore();
+      return {
+        version: app.getVersion(),
+        electron: process.versions.electron,
+        chromium: process.versions.chrome,
+        backgroundThrottling: view.getBackgroundThrottling(),
+        acceleration: app.isHardwareAccelerationEnabled(),
+        videoEncode: app.getGPUFeatureStatus().video_encode,
+      };
+    });
+  }
 
   // hide the options
   mainWindow.setMenu(null);
