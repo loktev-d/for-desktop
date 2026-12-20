@@ -14,7 +14,13 @@ cp -v ./assets/desktop/icon.svg ./AppDir/dev.flant.zz.Stoyak.svg
 cp -v ./dev.flant.zz.Stoyak.desktop ./AppDir/
 
 # Deploy dependencies
+mv ./AppDir/bin/resources/Stoyak-Share ./Stoyak-Share
 quick-sharun ./AppDir/bin/*
+asar=$(find ./AppDir -type f -path '*/resources/app.asar' -print -quit)
+test -n "$asar"
+resources=$(dirname "$asar")
+mv ./Stoyak-Share "$resources/"
+test -x "$resources/Stoyak-Share/stoyak-share"
 
 # Turn AppDir into AppImage
 quick-sharun --make-appimage

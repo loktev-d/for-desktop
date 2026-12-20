@@ -1,8 +1,59 @@
-import { type WebContents, screen } from "electron";
+import { type WebContents, desktopCapturer, screen } from "electron";
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+
+type Source = Pick<
+  Electron.DesktopCapturerSource,
+  "id" | "display_id" | "name"
+>;
+
+function windowHandle(id: string) {
+  const match = /^window:([1-9]\d*):[01]$/.exec(id);
+  const handle = Number(match?.[1]);
+  return Number.isSafeInteger(handle) && handle <= 0xffffffff
+    ? handle
+    : undefined;
+}
+
+export function canCaptureSource(source: Source) {
+  return (
+    windowHandle(source.id) !== undefined ||
+    (source.id.startsWith("screen:") && !!source.display_id)
+  );
+}
+
+async function captureTarget(source: Source) {
+  const handle = windowHandle(source.id);
+  if (handle !== undefined) {
+    const windows = await desktopCapturer.getSources({
+      types: ["window"],
+      fetchWindowIcons: false,
+      thumbnailSize: { width: 0, height: 0 },
+    });
+    if (!windows.some((w) => w.id === source.id && w.name === source.name))
+      return;
+    return { kind: "window", handle };
+  }
+  if (!source.id.startsWith("screen:") || !source.display_id) return;
+  const display = screen
+    .getAllDisplays()
+    .find((d) => String(d.id) === source.display_id);
+  if (!display) return;
+  const { bounds, scaleFactor } = display;
+  const { x, y } = screen.dipToScreenPoint({
+    x: bounds.x + Math.floor(bounds.width / 2),
+    y: bounds.y + Math.floor(bounds.height / 2),
+  });
+  return {
+    kind: "display",
+    x,
+    y,
+    width: Math.round(display.size.width * scaleFactor),
+    height: Math.round(display.size.height * scaleFactor),
+  };
+}
 
 export function installNativeShare(
   view: WebContents,
@@ -10,9 +61,11 @@ export function installNativeShare(
 ) {
   const exe = join(process.resourcesPath, "Stoyak-Share", "stoyak-share.exe");
   if (process.platform !== "win32" || !existsSync(exe)) return;
-  let pending: { display: string; expires: number } | undefined;
+  let pending: { source: Source; expires: number } | undefined;
+  let generation = 0;
   let current: ChildProcess | undefined;
   function stop() {
+    generation++;
     pending = undefined;
     const child = current;
     if (!child || child.stdin?.writableEnded) return;
@@ -45,17 +98,18 @@ export function installNativeShare(
         ![30, 60].includes(fps)
       )
         return false;
-      const display = screen
-        .getAllDisplays()
-        .find((d) => String(d.id) === selection.display);
-      if (!display) return false;
-      const { bounds, scaleFactor } = display;
-      const { x, y } = screen.dipToScreenPoint({
-        x: bounds.x + Math.floor(bounds.width / 2),
-        y: bounds.y + Math.floor(bounds.height / 2),
-      });
-      const width = display.size.width * scaleFactor,
-        height = display.size.height * scaleFactor;
+      const request = generation;
+      const target = await captureTarget(selection.source).catch(
+        () => undefined,
+      );
+      if (
+        !target ||
+        request !== generation ||
+        current ||
+        view.isDestroyed() ||
+        Date.now() > selection.expires
+      )
+        return false;
       const child = spawn(exe, ["--desktop"], {
         windowsHide: true,
         stdio: ["pipe", "pipe", "ignore"],
@@ -88,10 +142,7 @@ export function installNativeShare(
         child.stdin.write(
           JSON.stringify({
             token,
-            x,
-            y,
-            width: Math.round(width),
-            height: Math.round(height),
+            ...target,
             limit,
             fps,
           }) + "\n",
@@ -100,9 +151,17 @@ export function installNativeShare(
     },
   );
   return (source?: Electron.DesktopCapturerSource) => {
+    generation++;
     pending =
-      source?.id.startsWith("screen:") && source.display_id
-        ? { display: source.display_id, expires: Date.now() + 30000 }
+      source && canCaptureSource(source)
+        ? {
+            source: {
+              id: source.id,
+              display_id: source.display_id,
+              name: source.name,
+            },
+            expires: Date.now() + 30000,
+          }
         : undefined;
   };
 }

@@ -2,7 +2,7 @@ name: ZZ Release
 
 # Build the zz desktop client and attach it to a GitHub release.
 # Push a tag like v0.1.1 (matching package.json "version") to run it.
-# A tag like test-v0.3.0-test2 builds "Stoyak Test" (Windows only) as a
+# A tag like test-v0.3.0-test2 builds "Stoyak Test" as a
 # GitHub pre-release: it installs next to Stoyak and updates from its own
 # channel (k8s/publish-desktop.sh test-v0.3.0-test2).
 # Publishing to the update channel (MinIO bucket "desktop" behind
@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-24.04]
 
     steps:
       - name: Checkout
@@ -59,6 +59,22 @@ jobs:
         working-directory: native/visibility
         run: go test ./...
 
+      - name: Prepare Linux screen capture dependencies
+        if: runner.os == 'Linux'
+        run: |
+          test "$(uname -m)" = x86_64
+          curl -fsSL --retry 3 https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /usr/share/keyrings/llvm.asc >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-21 lld-21 libclang-21-dev pkg-config libssl-dev libglib2.0-dev libdbus-1-dev \
+            libx11-dev libxtst-dev libxfixes-dev libxdamage-dev libxrandr-dev libxcomposite-dev libxext-dev \
+            libdrm-dev libgbm-dev libva-dev libpipewire-0.3-dev libspa-0.2-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-bad gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly gstreamer1.0-pipewire
+          pkg-config --atleast-version=1.24 gstreamer-1.0
+          pkg-config --atleast-version=1.24 gstreamer-app-1.0
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -77,7 +93,7 @@ jobs:
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "package.json $v != tag ${GITHUB_REF_NAME}"; exit 1; }
 
       - name: Prepare GStreamer libraries
-        if: runner.os == 'Windows' && startsWith(github.ref_name, 'test-v')
+        if: runner.os == 'Windows'
         working-directory: native/stream-probe
         shell: pwsh
         run: |
@@ -85,7 +101,7 @@ jobs:
           python -m pip install --no-deps --only-binary=:all: --target target/wheels gstreamer-libs==1.28.10 gstreamer-plugins==1.28.10 gstreamer-plugins-restricted==1.28.10 gstreamer-plugins-libs==1.28.10 gstreamer-ext-runtime==1.28.10
           python imports.py target/wheels target/imports >> $env:GITHUB_ENV
       - name: Build native screen publisher
-        if: runner.os == 'Windows' && startsWith(github.ref_name, 'test-v')
+        if: runner.os == 'Windows'
         working-directory: native/stream-probe
         shell: pwsh
         run: |
@@ -107,13 +123,59 @@ jobs:
         run: |
           if (!(Test-Path 'out/*-win32-x64/resources/visibility.exe')) { throw 'Missing visibility.exe' }
 
-          if ($env:STOYAK_FLAVOR -eq 'test' -and !(Test-Path 'out/*-win32-x64/resources/Stoyak-Share/stoyak-share.exe')) { throw 'Missing native publisher' }
+          if (!(Test-Path 'out/*-win32-x64/resources/Stoyak-Share/stoyak-share.exe')) { throw 'Missing native publisher' }
+
+      - name: Build Linux screen publisher
+        if: runner.os == 'Linux'
+        working-directory: native/stream-probe
+        env:
+          CC: clang-21
+          CXX: clang++-21
+        run: |
+          cargo build --locked --release --features publish --bin stoyak-share
+          cargo test --locked --release --features publish --bin stoyak-share
+          install -Dm755 target/release/stoyak-share target/Stoyak-Share/stoyak-share
+          install -m644 NOTICE.txt Cargo.lock target/Stoyak-Share/
+          cp -R licenses target/Stoyak-Share/
+
+      - name: Package Stoyak Test for Linux x64
+        if: runner.os == 'Linux' && startsWith(github.ref_name, 'test-v')
+        run: |
+          test -s node_modules/node-pipewire/dist/binding/napi-v6/index.node
+          pnpm run package --arch x64
+          app="out/Stoyak Test-linux-x64"
+          test -x "$app/stoyak-test"
+          "$app/resources/Stoyak-Share/stoyak-share" --check-linux
+          cp .github/build/linux-test.md "$app/README.md"
+          tar -C out -czf Stoyak-Test-linux-x64.tar.gz "Stoyak Test-linux-x64"
+
+      - name: Stage Windows update
+        if: runner.os == 'Windows' && startsWith(github.ref_name, 'test-v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-Windows
+          if-no-files-found: error
+          path: |
+            out/make/squirrel.windows/x64/RELEASES
+            out/make/squirrel.windows/x64/*.nupkg
+
+      - name: Stage Linux archive
+        if: runner.os == 'Linux' && startsWith(github.ref_name, 'test-v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-Linux
+          if-no-files-found: error
+          path: Stoyak-Test-linux-x64.tar.gz
 
       - name: Package (Linux, for AppImage)
         if: runner.os == 'Linux' && !startsWith(github.ref_name, 'test-v')
         run: |
+          test -s node_modules/node-pipewire/dist/binding/napi-v6/index.node
           pnpm run package --arch x64
-          tar -C out/Stoyak-linux-x64 -czf Stoyak-linux-x64.tar.gz .
+          app=out/Stoyak-linux-x64
+          test -x "$app/stoyak"
+          "$app/resources/Stoyak-Share/stoyak-share" --check-linux
+          tar -C "$app" -czf Stoyak-linux-x64.tar.gz .
 
       - name: Upload artifacts
         if: "!startsWith(github.ref_name, 'test-v')"
@@ -125,15 +187,25 @@ jobs:
             Stoyak-linux-x64.tar.gz
 
       - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           body_path: RELEASE_NOTES.md
           files: |
             out/make/squirrel.windows/x64/*
 
+  test-release:
+    needs: build
+    if: startsWith(github.ref_name, 'test-v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: test-*
+          merge-multiple: true
+          path: test-assets
       - name: Attach to test pre-release
-        if: startsWith(github.ref_name, 'test-v') && runner.os == 'Windows'
         uses: softprops/action-gh-release@v2
         with:
           body_path: TEST_NOTES.md
@@ -141,8 +213,9 @@ jobs:
           make_latest: false
           fail_on_unmatched_files: true
           files: |
-            out/make/squirrel.windows/x64/RELEASES
-            out/make/squirrel.windows/x64/*.nupkg
+            test-assets/RELEASES
+            test-assets/*.nupkg
+            test-assets/Stoyak-Test-linux-x64.tar.gz
 
   appimage:
     name: AppImage

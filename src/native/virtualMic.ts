@@ -1,4 +1,4 @@
-import { PipewireNode } from "node-pipewire";
+import type { PipewireNode } from "node-pipewire";
 
 import { app, ipcMain } from "electron";
 
@@ -15,15 +15,17 @@ function getPids() {
 
 export const isWayland =
   process.platform === "linux" &&
-  (process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY);
+  (process.env.XDG_SESSION_TYPE === "wayland" ||
+    (!process.env.XDG_SESSION_TYPE && !!process.env.WAYLAND_DISPLAY));
 
 ipcMain.handle("getIsWayland", () => isWayland);
 
-let setupVirtualMic = async () => {};
+let setupVirtualMic: (() => Promise<void>) | undefined;
 
 let teardownVirtualMic = async () => {};
 
 export async function startVirtualMic() {
+  if (!setupVirtualMic) throw new Error("PipeWire unavailable");
   return setupVirtualMic();
 }
 
@@ -34,7 +36,6 @@ export async function destroyVirtualMic() {
 ipcMain.handle("destroyVirtualMic", () => destroyVirtualMic());
 
 export async function initVirtualMic() {
-  // Only available on Wayland
   if (!isWayland) return;
 
   try {
@@ -206,7 +207,7 @@ export async function initVirtualMic() {
     };
   } catch {
     console.log(
-      "node-pipewire failed to load. Screen share audio will not work on linux wayland.",
+      "node-pipewire failed to load. Screen share audio will not work on Linux.",
     );
   }
 }

@@ -17,9 +17,10 @@ import { TEST_BUILD } from "../flavor";
 import { startCaptureDiagnostics, zeroCopyState } from "./captureDiagnostics";
 import { config } from "./config";
 import { encoderDiagnostics } from "./encoderDiagnostics";
-import { installNativeShare } from "./nativeShare";
+import { canCaptureSource, installNativeShare } from "./nativeShare";
+import { installPortalShare } from "./portalShare";
 import { updateTrayMenu } from "./tray";
-import { startVirtualMic } from "./virtualMic";
+import { isWayland, startVirtualMic } from "./virtualMic";
 
 // global reference to main window
 export let mainWindow: BrowserWindow;
@@ -63,20 +64,23 @@ export function createMainWindow() {
     webPreferences: {
       // relative to `.vite/build`
       preload: join(__dirname, "preload.js"),
+      additionalArguments: isWayland ? ["--stoyak-wayland-share"] : [],
       contextIsolation: true,
       nodeIntegration: false,
       spellcheck: true,
     },
   });
 
-  let selectScreen: ReturnType<typeof installNativeShare>;
+  let selectSource: ReturnType<typeof installNativeShare>;
+  const view = mainWindow.webContents;
+  const trusted = (event: Electron.IpcMainInvokeEvent) =>
+    event.senderFrame === view.mainFrame &&
+    view.getURL().startsWith("https://stoat.zz.dvp.flant.dev/");
+  if (isWayland) installPortalShare(view, trusted);
+  else if (process.platform === "win32")
+    selectSource = installNativeShare(view, trusted);
   if (TEST_BUILD) {
-    const view = mainWindow.webContents;
     let capture: ReturnType<typeof startCaptureDiagnostics> | undefined;
-    const trusted = (event: Electron.IpcMainInvokeEvent) =>
-      event.senderFrame === view.mainFrame &&
-      view.getURL().startsWith("https://stoat.zz.dvp.flant.dev/");
-    selectScreen = installNativeShare(view, trusted);
     view.ipc.handle("test:zero-copy", (event, next: boolean) => {
       if (trusted(event) && typeof next === "boolean")
         return zeroCopyState(next);
@@ -253,9 +257,13 @@ export function createMainWindow() {
   // Create display media request handler
   session.defaultSession.setDisplayMediaRequestHandler(
     (request, originalCallback) => {
+      if (view.isDestroyed() || request.frame !== view.mainFrame) {
+        originalCallback({});
+        return;
+      }
       const callback = async (streams: Electron.Streams) => {
         try {
-          if (streams.video) await startVirtualMic();
+          if (streams.video && isWayland) await startVirtualMic();
         } catch (e) {
           console.error("Virtual mic setup error", e);
         } finally {
@@ -272,7 +280,7 @@ export function createMainWindow() {
         })
         .then((sources) => {
           // Shortcut for linux wayland.
-          if (sources.length == 1) {
+          if (sources.length === 1 && !selectSource) {
             if (request.audioRequested) {
               callback({
                 video: sources[0],
@@ -296,7 +304,7 @@ export function createMainWindow() {
                 callback({});
                 return;
               }
-              selectScreen?.(native === true ? sources[idx] : undefined);
+              selectSource?.(native === true ? sources[idx] : undefined);
               if (idx < 0 || idx >= sources.length) {
                 callback({});
               } else {
@@ -327,10 +335,7 @@ export function createMainWindow() {
                   : undefined;
               return {
                 idx: idx,
-                nativeAvailable:
-                  !!selectScreen &&
-                  !!source.display_id &&
-                  source.id.startsWith("screen:"),
+                nativeAvailable: !!selectSource && canCaptureSource(source),
                 name: source.name,
                 isFullScreen: source.id.startsWith("screen"),
                 image: image?.toDataURL(),

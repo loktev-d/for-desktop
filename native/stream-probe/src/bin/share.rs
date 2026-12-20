@@ -1,5 +1,11 @@
 #[path = "share/capture.rs"]
 mod capture;
+#[cfg(target_os = "linux")]
+#[path = "share/linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+#[path = "share/portal.rs"]
+mod portal;
 use anyhow::{Context, Result, bail, ensure};
 use capture::Capture;
 use livekit::{options::VideoEncoding, prelude::*};
@@ -27,7 +33,15 @@ async fn source(
     if cfg!(target_os = "macos") && mode == "synthetic" {
         producers.push(("vtenc_h264",String::from("videotestsrc is-live=true pattern=ball ! video/x-raw,format=NV12,width=3440,height=1440,framerate=60/1 ! vtenc_h264 name=encoder realtime=true allow-frame-reordering=false rate-control=cbr max-keyframe-interval=120 bitrate=12000")));
     } else {
-        for (name, options) in ENCODERS {
+        #[cfg(target_os = "linux")]
+        let encoders = if mode == "portal" {
+            linux::encoders()
+        } else {
+            ENCODERS.to_vec()
+        };
+        #[cfg(not(target_os = "linux"))]
+        let encoders = ENCODERS;
+        for (name, options) in encoders {
             if gst::ElementFactory::find(name).is_some() {
                 producers.push((
                     name,
@@ -40,6 +54,7 @@ async fn source(
         }
     }
     for (name, description) in producers {
+        ensure!(desktop.is_none_or(Capture::valid), "Window closed");
         let config = GStreamerVideoSourceConfig {
             pipeline: format!(
                 "{description} ! h264parse config-interval=-1 ! video/x-h264,stream-format=byte-stream,alignment=au ! appsink name=lk_appsink sync=false"
@@ -72,6 +87,7 @@ async fn publish(token: &str, mode: &str, monitor: i32, desktop: Option<&Capture
     })?;
     let outcome = async {
         let pump = EncodedVideoPump::new(source(mode, monitor, desktop).await?);
+        ensure!(desktop.is_none_or(Capture::valid), "Window closed");
         let mut options = pump.publish_options();
         options.source = TrackSource::Screenshare;
         options.video_encoding = Some(VideoEncoding {
@@ -86,6 +102,7 @@ async fn publish(token: &str, mode: &str, monitor: i32, desktop: Option<&Capture
                 .publish_track(LocalTrack::Video(track), options),
         )
         .await??;
+        ensure!(desktop.is_none_or(Capture::valid), "Window closed");
         if desktop.is_some() {
             println!("READY");
         } else {
@@ -94,9 +111,13 @@ async fn publish(token: &str, mode: &str, monitor: i32, desktop: Option<&Capture
         let mut stop = tokio::task::spawn_blocking(input);
         let timeout = tokio::time::sleep(Duration::from_secs(1800));
         tokio::pin!(timeout);
+        let mut check = tokio::time::interval(Duration::from_millis(250));
         loop {
             tokio::select! {
             _=&mut stop=>break,
+            _=check.tick(), if desktop.is_some_and(Capture::needs_check)=> {
+                if desktop.is_some_and(|capture| !capture.valid()) {break;}
+            },
             _=&mut timeout, if desktop.is_none()=>break,
             _=running.finished()=>{running.join().await?;bail!("Source stopped");},
             event=events.recv()=>match event{
@@ -126,17 +147,32 @@ async fn publish(token: &str, mode: &str, monitor: i32, desktop: Option<&Capture
 }
 
 fn start(folder: &Path) -> Result<()> {
-    println!("Stoyak Share 0.2.0 | Private LiveKit test | Video only");
     let managed = env::args().nth(1).as_deref() == Some("--desktop");
+    #[cfg(target_os = "linux")]
+    if managed || env::args().nth(1).as_deref() == Some("--check-linux") {
+        gst::init()?;
+        if !managed {
+            linux::check()?;
+            println!(
+                "PipeWire plugin available. H.264 encoder plugins: {:?}",
+                linux::encoders()
+                    .iter()
+                    .map(|(name, _)| name)
+                    .collect::<Vec<_>>()
+            );
+            return Ok(());
+        }
+        let rt = tokio::runtime::Runtime::new()?;
+        let result = rt.block_on(linux::start());
+        rt.shutdown_timeout(Duration::from_secs(1));
+        return result;
+    }
     let (token, mode, monitor, desktop) = if managed {
-        let data: serde_json::Value = serde_json::from_str(&input()?)?;
-        let capture = Capture::selected(&data)?;
-        let token = data["token"]
-            .as_str()
-            .context("Missing credential")?
-            .to_owned();
-        (token, "dxgi", -1, Some(capture))
+        let request: capture::Request = serde_json::from_str(&input()?)?;
+        let capture = Capture::selected(&request)?;
+        (request.token, "dxgi", -1, Some(capture))
     } else {
+        println!("Stoyak Share 0.2.0 | Private LiveKit test | Video only");
         let token = fs::read_to_string(folder.join("stoyak-publish.token"))
             .context("Place stoyak-publish.token next to the executable")?;
         println!(
@@ -175,6 +211,14 @@ fn start(folder: &Path) -> Result<()> {
         env::set_var("GST_REGISTRY_1_0", folder.join("gst-cache.bin"));
     }
     gst::init()?;
+    if desktop.as_ref().is_some_and(Capture::is_window) {
+        use gst::prelude::*;
+        let src = gst::ElementFactory::make("d3d11screencapturesrc").build()?;
+        ensure!(
+            src.has_property("window-handle") && src.has_property("window-capture-mode"),
+            "WGC unavailable"
+        );
+    }
     let rt = tokio::runtime::Runtime::new()?;
     let result = rt.block_on(publish(token.trim(), mode, monitor, desktop.as_ref()));
     rt.shutdown_timeout(Duration::from_secs(1));
@@ -187,7 +231,7 @@ fn main() -> std::process::ExitCode {
         .and_then(|path| start(path.parent().context("Missing directory")?));
     if let Err(e) = result {
         eprintln!("Error: {e:#}\nPress Enter to exit.");
-        if env::args().nth(1).as_deref() != Some("--desktop") {
+        if env::args().len() == 1 {
             let _ = input();
         }
         return std::process::ExitCode::FAILURE;

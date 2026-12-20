@@ -55,6 +55,10 @@ print("Windows imports", sorted(system))
 folder = "Stoyak-Share" if share else "Stoyak-Stream-Probe"
 for doc in ["SHARE.md" if share else "README.md", "PLAN.md", "NOTICE.txt"]:
     bundle[root / doc] = doc
+if share:
+    bundle[root / "Cargo.lock"] = "Cargo.lock"
+    for license_file in (root / "licenses").glob("*.txt"):
+        bundle[license_file] = f"licenses/{license_file.name}"
 with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
     for path, dest in bundle.items():
         archive.write(path, f"{folder}/{dest}")

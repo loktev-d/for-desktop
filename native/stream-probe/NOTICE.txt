@@ -1,4 +1,8 @@
-Internal evaluation build. Review licensing before redistribution.
+Stoyak Share — third-party components
+Source and build scripts: https://github.com/loktev-d/for-desktop/tree/zz/native/stream-probe
+Linux uses the system GStreamer installation. Windows includes dynamically
+linked GStreamer libraries and plugins. Corresponding upstream source:
+https://github.com/GStreamer/gstreamer/tree/1.28.10
 GStreamer and plugins 1.28.10, GLib and related libraries from the GStreamer
 binary distribution (gstreamer-libs, gstreamer-plugins, gstreamer-plugins-restricted).
 https://gstreamer.freedesktop.org/src/

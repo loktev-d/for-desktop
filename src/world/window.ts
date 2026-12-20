@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld("native", {
         idx: number;
         name: string;
         isFullScreen: boolean;
+        nativeAvailable?: boolean;
         image?: string;
       }[],
     ) => void,
