@@ -44,14 +44,13 @@ async function captureTarget(source: Source) {
     .find((d) => String(d.id) === source.display_id);
   if (!display) return;
   const { bounds, scaleFactor } = display;
-  const { x, y } = screen.dipToScreenPoint({
-    x: bounds.x + Math.floor(bounds.width / 2),
-    y: bounds.y + Math.floor(bounds.height / 2),
-  });
+  if (screen.getDisplayMatching(bounds).id !== display.id) return;
+  const { x: left, y: top } = screen.dipToScreenRect(null, bounds);
   return {
     kind: "display",
-    x,
-    y,
+    left,
+    top,
+    rounding: Math.max(0, Math.ceil(scaleFactor) - 1),
     width: Math.round(display.size.width * scaleFactor),
     height: Math.round(display.size.height * scaleFactor),
   };

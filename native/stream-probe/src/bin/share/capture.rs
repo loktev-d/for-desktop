@@ -15,8 +15,9 @@ pub struct Request {
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 enum Source {
     Display {
-        x: i32,
-        y: i32,
+        left: i32,
+        top: i32,
+        rounding: u32,
         width: i32,
         height: i32,
     },
@@ -25,10 +26,83 @@ enum Source {
     },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Bounds {
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+}
+
+#[cfg(any(windows, test))]
+impl Bounds {
+    fn center(self) -> Result<(i32, i32)> {
+        ensure!(
+            (2..=32768).contains(&self.width) && (2..=32768).contains(&self.height),
+            "Invalid capture dimensions"
+        );
+        let x = self.left.checked_add(self.width / 2);
+        let y = self.top.checked_add(self.height / 2);
+        x.zip(y)
+            .ok_or_else(|| anyhow::anyhow!("Invalid capture dimensions"))
+    }
+
+    fn verify(self, actual: Self, rounding: u32) -> Result<()> {
+        ensure!(
+            self.left == actual.left && self.top == actual.top,
+            "Display position mismatch"
+        );
+        ensure!(
+            rounding <= 4
+                && self.width.abs_diff(actual.width) <= rounding
+                && self.height.abs_diff(actual.height) <= rounding,
+            "Display size mismatch"
+        );
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn monitor_bounds(handle: usize) -> Result<Bounds> {
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    ensure!(
+        unsafe { GetMonitorInfoW(handle as _, &mut info) } != 0,
+        "Display info unavailable"
+    );
+    let rect = info.rcMonitor;
+    Ok(Bounds {
+        left: rect.left,
+        top: rect.top,
+        width: rect.right - rect.left,
+        height: rect.bottom - rect.top,
+    })
+}
+
+#[cfg(windows)]
+fn require_physical_pixels() -> Result<()> {
+    use windows_sys::Win32::UI::HiDpi::{
+        AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        GetThreadDpiAwarenessContext, SetProcessDpiAwarenessContext,
+    };
+    let context = DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
+    unsafe {
+        SetProcessDpiAwarenessContext(context);
+        ensure!(
+            AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(), context) != 0,
+            "Display DPI unavailable"
+        );
+    }
+    Ok(())
+}
+
 enum Target {
     #[cfg(target_os = "linux")]
     Portal(Box<super::portal::Portal>),
-    Display(usize),
+    Display(usize, Bounds),
     Window {
         handle: NonZeroU32,
         process: u32,
@@ -72,13 +146,9 @@ impl Capture {
             p.close().await
         }
     }
-    pub fn needs_check(&self) -> bool {
-        !matches!(self.target, Target::Display(_))
-    }
-
     fn new(target: Target, w: u32, h: u32, limit: u32, fps: u32) -> Result<Self> {
         ensure!(
-            !matches!(target, Target::Display(0))
+            !matches!(target, Target::Display(0, _))
                 && (2..=32768).contains(&w)
                 && (2..=32768).contains(&h),
             "Invalid capture dimensions"
@@ -119,7 +189,7 @@ impl Capture {
             Target::Portal(portal) => {
                 return super::linux::pipeline(&portal.source(), *height, *fps, encoder, options);
             }
-            Target::Display(handle) => format!("capture-api=dxgi monitor-handle={handle}"),
+            Target::Display(handle, _) => format!("capture-api=dxgi monitor-handle={handle}"),
             Target::Window { handle, .. } => {
                 format!("capture-api=wgc window-handle={handle} window-capture-mode=default")
             }
@@ -137,7 +207,18 @@ impl Capture {
         match self.target {
             #[cfg(target_os = "linux")]
             Target::Portal(ref p) => p.valid(),
-            Target::Display(_) => true,
+            Target::Display(handle, bounds) => {
+                #[cfg(windows)]
+                {
+                    if !monitor_bounds(handle).is_ok_and(|actual| actual == bounds) {
+                        println!("DIAG stage=capture reason=display-changed");
+                        return false;
+                    }
+                }
+                #[cfg(not(windows))]
+                let _ = (handle, bounds);
+                true
+            }
             Target::Window {
                 handle,
                 process,
@@ -152,7 +233,7 @@ impl Capture {
             Foundation::{HWND, POINT, RECT},
             Graphics::{
                 Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
-                Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint},
+                Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint},
             },
             UI::WindowsAndMessaging::{
                 GA_ROOT, GetAncestor, GetDesktopWindow, GetShellWindow, IsIconic, IsWindowVisible,
@@ -194,25 +275,30 @@ impl Capture {
                 )
             }
             Source::Display {
-                x,
-                y,
+                left,
+                top,
                 width,
                 height,
+                rounding,
             } => {
-                let handle = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL) };
-                let mut info = MONITORINFO {
-                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                    ..Default::default()
+                require_physical_pixels()?;
+                let expected = Bounds {
+                    left,
+                    top,
+                    width,
+                    height,
                 };
-                ensure!(
-                    !handle.is_null() && unsafe { GetMonitorInfoW(handle, &mut info) } != 0,
-                    "Display unavailable"
-                );
-                let rect = info.rcMonitor;
-                let w = rect.right - rect.left;
-                let h = rect.bottom - rect.top;
-                ensure!(w == width && h == height, "Display changed");
-                (Target::Display(handle as usize), w, h)
+                let (x, y) = expected.center()?;
+                let handle = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL) };
+                ensure!(!handle.is_null(), "Display not found");
+                let actual = monitor_bounds(handle as usize)?;
+                expected.verify(actual, rounding)?;
+                println!("DIAG stage=capture detail=display-verified");
+                (
+                    Target::Display(handle as usize, actual),
+                    actual.width,
+                    actual.height,
+                )
             }
         };
         Self::new(
@@ -247,13 +333,14 @@ mod tests {
     use super::*;
     #[test]
     fn display_request_requires_explicit_target() {
-        let mut data = serde_json::json!({"kind":"display","x":-1720,"y":720,"width":3440,"height":1440,"token":"test","limit":1440,"fps":60});
+        let mut data = serde_json::json!({"kind":"display","left":-3440,"top":0,"rounding":0,"width":3440,"height":1440,"token":"test","limit":1440,"fps":60});
         let request: Request = serde_json::from_value(data.clone()).unwrap();
         assert!(matches!(
             request.source,
             Source::Display {
-                x: -1720,
-                y: 720,
+                left: -3440,
+                top: 0,
+                rounding: 0,
                 width: 3440,
                 height: 1440
             }
@@ -263,10 +350,65 @@ mod tests {
     }
 
     #[test]
+    fn mixed_scale_displays_require_the_selected_physical_bounds() {
+        let tv = Bounds {
+            left: -3840,
+            top: -720,
+            width: 3840,
+            height: 2160,
+        };
+        let monitor = Bounds {
+            left: 0,
+            top: 0,
+            width: 3440,
+            height: 1440,
+        };
+        assert_eq!(tv.center().unwrap(), (-1920, 360));
+        assert_eq!(monitor.center().unwrap(), (1720, 720));
+        tv.verify(tv, 2).unwrap();
+        assert!(tv.verify(Bounds { left: 0, ..tv }, 2).is_err());
+        assert!(
+            tv.verify(
+                Bounds {
+                    width: 1280,
+                    height: 720,
+                    ..tv
+                },
+                2
+            )
+            .is_err()
+        );
+        let rounded = Bounds { width: 3839, ..tv };
+        tv.verify(rounded, 2).unwrap();
+        assert!(tv.verify(rounded, 0).is_err());
+        assert!(tv.verify(monitor, 2).is_err());
+        assert!(
+            Bounds {
+                left: i32::MAX,
+                ..tv
+            }
+            .center()
+            .is_err()
+        );
+    }
+
+    fn display(handle: usize, width: i32, height: i32) -> Target {
+        Target::Display(
+            handle,
+            Bounds {
+                left: 0,
+                top: 0,
+                width,
+                height,
+            },
+        )
+    }
+
+    #[test]
     fn desktop_presets() {
         for h in [720, 1080, 1440] {
             for fps in [30, 60] {
-                let c = Capture::new(Target::Display(77), 3440, 1440, h, fps).unwrap();
+                let c = Capture::new(display(77, 3440, 1440), 3440, 1440, h, fps).unwrap();
                 let p = c.pipeline("encoder", "");
                 assert!(p.contains("monitor-handle=77"));
                 assert_eq!((c.width, c.height), (3440 * h / 1440 & !1, h));
@@ -274,13 +416,13 @@ mod tests {
             }
         }
         assert_eq!(
-            Capture::new(Target::Display(1), 1920, 1080, 1440, 60)
+            Capture::new(display(1, 1920, 1080), 1920, 1080, 1440, 60)
                 .unwrap()
                 .height,
             1080
         );
-        assert!(Capture::new(Target::Display(0), 3440, 1440, 1440, 60).is_err());
-        assert!(Capture::new(Target::Display(1), 3440, 1440, 1440, 90).is_err());
+        assert!(Capture::new(display(0, 3440, 1440), 3440, 1440, 1440, 60).is_err());
+        assert!(Capture::new(display(1, 3440, 1440), 3440, 1440, 1440, 90).is_err());
     }
 
     #[test]
@@ -327,7 +469,7 @@ mod tests {
                 );
                 assert_eq!(
                     window.kbps,
-                    Capture::new(Target::Display(77), 3440, 1440, height, fps)
+                    Capture::new(display(77, 3440, 1440), 3440, 1440, height, fps)
                         .unwrap()
                         .kbps
                 );

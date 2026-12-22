@@ -33,8 +33,11 @@ pub fn capture_reason(error: &str) -> &'static str {
         "Window closed" => "window-closed",
         "Window unavailable" => "window-unavailable",
         "Missing window bounds" => "window-bounds",
-        "Display unavailable" => "display-unavailable",
-        "Display changed" => "display-changed",
+        "Display DPI unavailable" => "display-dpi-unavailable",
+        "Display not found" => "display-not-found",
+        "Display info unavailable" => "display-info-unavailable",
+        "Display position mismatch" => "display-position-mismatch",
+        "Display size mismatch" => "display-size-mismatch",
         "Unsupported preset" => "unsupported-preset",
         "Invalid capture dimensions" | "Unsupported dimensions" => "invalid-dimensions",
         _ => "capture-failed",
@@ -60,7 +63,10 @@ mod tests {
             pipeline_reason("private device and title"),
             "pipeline-error"
         );
-        assert_eq!(capture_reason("Display changed"), "display-changed");
+        assert_eq!(
+            capture_reason("Display size mismatch"),
+            "display-size-mismatch"
+        );
         assert_eq!(capture_reason("private window name"), "capture-failed");
     }
 }

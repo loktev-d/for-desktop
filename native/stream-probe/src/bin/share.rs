@@ -258,7 +258,7 @@ async fn publish(token: &str, mode: &str, monitor: i32, desktop: Option<&Capture
             let switch = loop {
                 tokio::select! {
                     _ = &mut *input_task => break false,
-                    _ = check.tick(), if desktop.is_some_and(Capture::needs_check) => {
+                    _ = check.tick(), if desktop.is_some() => {
                         if desktop.is_some_and(|capture| !capture.valid()) {break false;}
                     },
                     _ = &mut timeout, if desktop.is_none() => break false,
