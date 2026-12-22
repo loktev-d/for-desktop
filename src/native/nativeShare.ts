@@ -4,6 +4,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
+import { installShareDiagnostics } from "./shareDiagnostics";
+
 type Source = Pick<
   Electron.DesktopCapturerSource,
   "id" | "display_id" | "name"
@@ -60,7 +62,12 @@ export function installNativeShare(
   trusted: (event: Electron.IpcMainInvokeEvent) => boolean,
 ) {
   const exe = join(process.resourcesPath, "Stoyak-Share", "stoyak-share.exe");
-  if (process.platform !== "win32" || !existsSync(exe)) return;
+  if (process.platform !== "win32") return;
+  const attempt = installShareDiagnostics(view, trusted);
+  if (!existsSync(exe)) {
+    attempt("unknown").finish("failed", "missing-executable");
+    return;
+  }
   let pending: { source: Source; expires: number } | undefined;
   let generation = 0;
   let current: ChildProcess | undefined;
@@ -86,56 +93,87 @@ export function installNativeShare(
   view.ipc.handle(
     "share:start",
     async (event, token: string, limit: number, fps: number) => {
-      if (!trusted(event) || current || !pending) return false;
+      if (!trusted(event)) return false;
+      const log = attempt(
+        !pending
+          ? "unknown"
+          : pending.source.id.startsWith("window:")
+            ? "window"
+            : "display",
+        limit,
+        fps,
+      );
+      if (current || !pending)
+        return log.finish("failed", current ? "busy" : "missing-source");
       const selection = pending;
       pending = undefined;
+      if (Date.now() > selection.expires)
+        return log.finish("failed", "source-expired");
       if (
-        Date.now() > selection.expires ||
         typeof token !== "string" ||
         !token.length ||
         token.length > 16384 ||
         ![720, 1080, 1440].includes(limit) ||
         ![30, 60].includes(fps)
       )
-        return false;
+        return log.finish("failed", "invalid-request");
       const request = generation;
       const target = await captureTarget(selection.source).catch(
         () => undefined,
       );
-      if (
-        !target ||
-        request !== generation ||
-        current ||
-        view.isDestroyed() ||
-        Date.now() > selection.expires
-      )
-        return false;
-      const child = spawn(exe, ["--desktop"], {
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "ignore"],
-      });
+      if (request !== generation || view.isDestroyed())
+        return log.finish("cancelled", "source-changed");
+      if (current) return log.finish("failed", "busy");
+      if (Date.now() > selection.expires)
+        return log.finish("failed", "source-expired");
+      if (!target) return log.finish("failed", "source-unavailable");
+      const launch = () =>
+        spawn(exe, ["--desktop"], {
+          windowsHide: true,
+          stdio: ["pipe", "pipe", "ignore"],
+        });
+      let child: ReturnType<typeof launch>;
+      try {
+        child = launch();
+      } catch {
+        return log.finish("failed", "spawn");
+      }
       current = child;
       return new Promise<boolean>((resolve) => {
         let ready = false;
+        let failure: string | undefined;
         const timer = setTimeout(() => {
+          failure = "startup-timeout";
           child.kill();
           resolve(false);
         }, 20000);
         child.on("error", () => {
+          failure ??= "spawn";
           clearTimeout(timer);
           resolve(false);
         });
-        child.stdin.on("error", () => child.kill());
-        child.once("close", () => {
+        child.stdin.on("error", () => {
+          failure ??= "stdin";
+          child.kill();
+        });
+        child.once("close", (code, signal) => {
+          log.close(code, signal, request !== generation, failure);
           clearTimeout(timer);
           if (current === child) current = undefined;
           if (ready && !view.isDestroyed()) view.send("share:ended");
           resolve(false);
         });
         createInterface({ input: child.stdout }).on("line", (line) => {
-          if (line === "READY" && !child.killed && !child.stdin.writableEnded) {
+          log.event(line);
+          if (
+            line === "READY" &&
+            !failure &&
+            !child.killed &&
+            !child.stdin.writableEnded
+          ) {
             clearTimeout(timer);
             ready = true;
+            log.live();
             resolve(true);
           }
         });

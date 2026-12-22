@@ -26,6 +26,12 @@ if (
     process.argv.includes("--stoyak-wayland-share");
   if (process.platform === "win32" || portal)
     contextBridge.exposeInMainWorld("stoyakShare", {
+      report: () =>
+        navigator.userActivation.isActive
+          ? ipcRenderer.invoke("share:report")
+          : Promise.resolve(""),
+      fallback: () => ipcRenderer.invoke("share:fallback"),
+      failure: (reason: string) => ipcRenderer.invoke("share:failure", reason),
       ...(portal
         ? {
             portal: true,

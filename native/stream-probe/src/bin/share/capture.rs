@@ -96,25 +96,28 @@ impl Capture {
             kbps,
         })
     }
+    #[cfg(target_os = "linux")]
+    pub async fn prepare_pipeline(&self) -> Result<()> {
+        if let Target::Portal(p) = &self.target {
+            p.prepare()
+                .await
+                .inspect_err(|_| println!("DIAG stage=portal reason=pipewire-remote-failed"))?;
+        }
+        Ok(())
+    }
+
     pub fn pipeline(&self, encoder: &str, options: &str) -> String {
         let Self {
             target,
             width,
             height,
             fps,
-            kbps,
+            ..
         } = self;
         let source = match target {
             #[cfg(target_os = "linux")]
             Target::Portal(portal) => {
-                return super::linux::pipeline(
-                    &portal.source(),
-                    *height,
-                    *fps,
-                    *kbps,
-                    encoder,
-                    options,
-                );
+                return super::linux::pipeline(&portal.source(), *height, *fps, encoder, options);
             }
             Target::Display(handle) => format!("capture-api=dxgi monitor-handle={handle}"),
             Target::Window { handle, .. } => {
@@ -122,8 +125,7 @@ impl Capture {
             }
         };
         format!(
-            "d3d11screencapturesrc name=capture {source} show-cursor=true ! video/x-raw(memory:D3D11Memory),framerate={fps}/1 ! queue max-size-buffers=2 max-size-time=0 max-size-bytes=0 leaky=downstream ! d3d11convert add-borders=true ! video/x-raw(memory:D3D11Memory),format=NV12,width={width},height={height},pixel-aspect-ratio=1/1 ! {encoder} name=encoder bitrate={kbps} gop-size={} {options}",
-            fps * 2
+            "d3d11screencapturesrc name=capture {source} show-cursor=true ! video/x-raw(memory:D3D11Memory),framerate={fps}/1 ! queue max-size-buffers=2 max-size-time=0 max-size-bytes=0 leaky=downstream ! d3d11convert add-borders=true ! video/x-raw(memory:D3D11Memory),format=NV12,width={width},height={height},pixel-aspect-ratio=1/1 ! {encoder} name=encoder {options}"
         )
     }
 

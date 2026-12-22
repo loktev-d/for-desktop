@@ -10,6 +10,7 @@ use futures_util::StreamExt;
 use std::{
     fmt,
     os::fd::{AsRawFd, OwnedFd},
+    sync::Mutex,
     time::Duration,
 };
 use tokio::task::JoinHandle;
@@ -40,15 +41,21 @@ fn portal_error(err: anyhow::Error) -> anyhow::Error {
 struct Remote {
     fd: OwnedFd,
     node: u32,
+    used: bool,
 }
 
 impl Remote {
     fn new(fd: OwnedFd, node: u32) -> Result<Self> {
         ensure!(node != u32::MAX && node != 0, "Invalid PipeWire node");
-        Ok(Self { fd, node })
+        Ok(Self {
+            fd,
+            node,
+            used: false,
+        })
     }
 
-    fn source(&self) -> String {
+    fn source(&mut self) -> String {
+        self.used = true;
         format!(
             "pipewiresrc name=capture fd={} path={} do-timestamp=true",
             self.fd.as_raw_fd(),
@@ -57,9 +64,23 @@ impl Remote {
     }
 }
 
+async fn refresh_remote(
+    remote: &Mutex<Remote>,
+    open: impl Future<Output = Result<OwnedFd, ashpd::Error>>,
+) -> Result<()> {
+    if remote.lock().unwrap().used {
+        let fd = tokio::time::timeout(Duration::from_secs(3), open).await??;
+        let mut current = remote.lock().unwrap();
+        current.fd = fd;
+        current.used = false;
+    }
+    Ok(())
+}
+
 pub struct Portal {
     session: ScreenSession,
-    remote: Remote,
+    proxy: Screencast<'static>,
+    remote: Mutex<Remote>,
     closed: JoinHandle<()>,
 }
 
@@ -118,13 +139,22 @@ impl Portal {
         });
         Ok(Self {
             session,
-            remote,
+            proxy,
+            remote: Mutex::new(remote),
             closed,
         })
     }
 
+    pub async fn prepare(&self) -> Result<()> {
+        refresh_remote(
+            &self.remote,
+            self.proxy.open_pipe_wire_remote(&self.session),
+        )
+        .await
+    }
+
     pub fn source(&self) -> String {
-        self.remote.source()
+        self.remote.lock().unwrap().source()
     }
     pub fn valid(&self) -> bool {
         !self.closed.is_finished()
@@ -157,11 +187,39 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn retries_reopen_remote_for_the_same_node() {
+        let (first, next) = UnixStream::pair().unwrap();
+        let initial = first.as_raw_fd();
+        let replacement = next.as_raw_fd();
+        let remote = Mutex::new(Remote::new(first.into(), 42).unwrap());
+        refresh_remote(&remote, async { panic!("unexpected initial reopen") })
+            .await
+            .unwrap();
+        assert!(
+            remote
+                .lock()
+                .unwrap()
+                .source()
+                .contains(&format!("fd={initial} path=42 "))
+        );
+        refresh_remote(&remote, async { Ok(next.into()) })
+            .await
+            .unwrap();
+        assert!(
+            remote
+                .lock()
+                .unwrap()
+                .source()
+                .contains(&format!("fd={replacement} path=42 "))
+        );
+    }
+
     #[test]
     fn source_is_scoped_to_the_selected_node() {
         let (fd, other) = UnixStream::pair().unwrap();
         let raw = fd.as_raw_fd();
-        let remote = Remote::new(fd.into(), 123).unwrap();
+        let mut remote = Remote::new(fd.into(), 123).unwrap();
         assert_eq!(
             remote.source(),
             format!("pipewiresrc name=capture fd={raw} path=123 do-timestamp=true")

@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use stoyak_stream_probe::{ENCODERS, producer};
+use stoyak_stream_probe::{ENCODERS, encoder_options, producer};
 fn pipeline(mode: &str, monitor: i32, encoder: &str, options: &str) -> Result<String> {
     Ok(format!(
         "{} ! video/x-h264,alignment=au ! fakesink sync=false async=false",
@@ -255,12 +255,14 @@ fn run(interactive: bool) -> Result<()> {
         }
         println!("Trying {name}...");
         let mut attempt = json!({"encoder":name,"warnings":[]});
-        let description = pipeline(mode, monitor, name, options)?;
-        attempt["pipeline"] = json!(description);
-        let result = if gst::ElementFactory::find(name).is_some() {
-            measure(&description, seconds, &mut attempt)
-        } else {
-            Err(anyhow::anyhow!("Encoder unavailable"))
+        let result = match encoder_options(name, options, 12000, 60) {
+            Ok((filtered, skipped)) => {
+                let description = pipeline(mode, monitor, name, &filtered)?;
+                attempt["pipeline"] = json!(description);
+                attempt["skipped_options"] = json!(skipped);
+                measure(&description, seconds, &mut attempt)
+            }
+            Err(reason) => Err(anyhow::anyhow!(reason)),
         };
         let started = attempt.get("first_h264_ms").is_some();
         if let Err(e) = &result {
@@ -322,7 +324,7 @@ mod tests {
     fn hardware_paths() {
         for (name, opts) in ENCODERS {
             for mode in ["dxgi", "wgc", "synthetic"] {
-                let p = pipeline(mode, -1, name, opts).unwrap();
+                let p = pipeline(mode, -1, name, &format!("bitrate=12000 {opts}")).unwrap();
                 assert!(p.contains("video/x-raw(memory:D3D11Memory),format=NV12"));
                 assert!(p.contains("bitrate=12000"));
                 assert_eq!(p.contains("d3d11screencapturesrc"), mode != "synthetic");

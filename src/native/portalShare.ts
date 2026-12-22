@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
+import { installShareDiagnostics } from "./shareDiagnostics";
 import { destroyVirtualMic, startVirtualMic } from "./virtualMic";
 
 type Result = "ready" | "cancelled" | "failed";
@@ -29,6 +30,7 @@ export function installPortalShare(
   trusted: (event: Electron.IpcMainInvokeEvent) => boolean,
 ) {
   const exe = join(process.resourcesPath, "Stoyak-Share", "stoyak-share");
+  const attempt = installShareDiagnostics(view, trusted);
   let active:
     | { stop: () => void; authorize: (id: string, token: string) => void }
     | undefined;
@@ -57,20 +59,37 @@ export function installPortalShare(
         ![30, 60].includes(fps)
       )
         return "cancelled";
-      if (!existsSync(exe)) return "failed";
-      const child = spawn(exe, ["--desktop"], {
-        stdio: ["pipe", "pipe", "ignore"],
-        env: publisherEnvironment(),
-      });
+      const log = attempt("portal", limit, fps);
+      if (!existsSync(exe)) {
+        log.finish("failed", "missing-executable");
+        return "failed";
+      }
+      const launch = () =>
+        spawn(exe, ["--desktop"], {
+          stdio: ["pipe", "pipe", "ignore"],
+          env: publisherEnvironment(),
+        });
+      let child: ReturnType<typeof launch>;
+      try {
+        child = launch();
+      } catch {
+        log.finish("failed", "spawn");
+        return "failed";
+      }
       return new Promise<Result>((resolve) => {
         let phase:
           "picker" | "audio" | "token" | "starting" | "live" | "stopping" =
           "picker";
         let result: Result = "failed";
         let mic = false;
-        let timer = setTimeout(() => end("cancelled"), 120000);
-        function end(reason: Result) {
+        let failure: string | undefined;
+        let timer = setTimeout(
+          () => end("cancelled", "picker-timeout"),
+          120000,
+        );
+        function end(reason: Result, detail?: string) {
           if (phase === "stopping") return;
+          failure = detail;
           const live = phase === "live";
           result = live ? "ready" : reason;
           phase = "stopping";
@@ -90,16 +109,22 @@ export function installPortalShare(
               token.length > 16384 ||
               /[\r\n]/.test(token)
             ) {
-              end("failed");
+              end("failed", "invalid-token");
               return;
             }
             phase = "starting";
             child.stdin.write(token + "\n");
           },
         };
-        child.once("error", () => end("failed"));
-        child.stdin.on("error", () => end("failed"));
-        child.once("close", async () => {
+        child.once("error", () => end("failed", "spawn"));
+        child.stdin.on("error", () => end("failed", "stdin"));
+        child.once("close", async (code, signal) => {
+          log.close(
+            code,
+            signal,
+            result === "cancelled" || result === "ready",
+            failure,
+          );
           clearTimeout(timer);
           const live = phase === "live" || result === "ready";
           phase = "stopping";
@@ -109,18 +134,19 @@ export function installPortalShare(
           resolve(result);
         });
         createInterface({ input: child.stdout }).on("line", async (line) => {
+          log.event(line);
           if (line === "CANCELLED") {
-            end("cancelled");
+            end("cancelled", "picker-cancelled");
           } else if (line === "PORTAL_READY" && phase === "picker") {
             clearTimeout(timer);
-            timer = setTimeout(() => end("failed"), 30000);
+            timer = setTimeout(() => end("failed", phase + "-timeout"), 30000);
             phase = "audio";
             if (audio) {
               mic = true;
               try {
                 await startVirtualMic();
               } catch {
-                end("failed");
+                end("failed", "virtual-mic");
                 return;
               }
             }
@@ -130,6 +156,7 @@ export function installPortalShare(
           } else if (line === "READY" && phase === "starting") {
             clearTimeout(timer);
             phase = "live";
+            log.live();
             resolve("ready");
           }
         });
